@@ -95,6 +95,8 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - URL: https://flipper-production-dca0.up.railway.app
 - Migrations run in `backend/start.sh` (the Railway startCommand) before uvicorn, bounded by a 90s timeout and Postgres `lock_timeout=15s` / `statement_timeout=60s`; every step logs a `[BOOT]` line — a failed deploy must say where it stopped
 - All prices in pence (integers) — never floats, never pounds
+- Railway injects `PORT` (currently 8080) and the app listens on it. The public domain's target port (Settings → Networking) must match, or every request returns 502 "Application failed to respond" while the internal health check still passes. Was 8000 until Dec 2026.
+- Never run `alembic stamp` against production: it records a revision without running it (Dec 2026: 015 was stamped and its columns had to be added by hand)
 
 ## Updating this file
 - After every task, ask yourself: did this task reveal a rule that should never be broken again?
