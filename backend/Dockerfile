@@ -1,5 +1,10 @@
 FROM python:3.12-slim
 
+# Unbuffered output and tracebacks on hard crashes, so deploy logs show
+# exactly where startup stopped
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONFAULTHANDLER=1
+
 # Set working directory
 WORKDIR /app
 
