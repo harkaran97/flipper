@@ -59,7 +59,14 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - The app never re-derives money figures: the API sends every number the UI shows (`fix_cost_pence` so that market − price − fix == profit exactly)
 - eBay Browse `price:[min..max]` is only applied with `priceCurrency:GBP` alongside it — and ingestion re-checks the band in code
 
-## React Native / Expo rules
+## Web app rules (the iOS app is retired — Dec 2026)
+- The app is `backend/app/web/` (plain HTML/CSS/JS, no build step), served by FastAPI at `/app/`; `/` redirects there
+- Same origin as the API — no CORS, no separate deploy. Users "Add to Home Screen" in Safari
+- Every number shown comes from the API; the page never computes money beyond splitting fix cost into parts and labour
+- Type in rem off `font: -apple-system-body` so the iPhone text-size setting applies; tap targets ≥ 44px
+- "Not for me" is stored per device (localStorage); Save / I bought this go to the API
+
+## React Native / Expo rules (legacy `mobile/`, no longer shipped)
 - Do NOT install new packages without checking Expo SDK 54 compatibility first
 - Do NOT use react-native-reanimated unless confirmed installed + Babel plugin configured
 - expo-blur and react-native-gesture-handler ship with Expo SDK 54 — safe to use

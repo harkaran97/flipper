@@ -408,6 +408,7 @@ Take: median of bottom 5 results
 | 11 | Multi-source parts pricing service (eBay + 4 scrapers, cache, adapter pattern) | ✅ |
 | 39 | Unbreak production: idempotent migration 014, crash-proof scheduler, 14-day feed window, honest /health | ✅ |
 | 40 | Correct and complete data: parts listings, inferred year, scorer guards, price band, display fields (photos, town, distance, fix cost) | ✅ |
+| 41 | Mobile web app served by the backend at `/app/` (replaces the iOS app; add to home screen) | ✅ |
 
 ---
 
@@ -451,4 +452,4 @@ ALERT_DISTANCE_MILES=50
 
 ---
 
-*Last updated: Milestone 40 — Correct and complete data*
+*Last updated: Milestone 41 — Mobile web app*

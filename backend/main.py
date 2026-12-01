@@ -1,7 +1,10 @@
 import asyncio
 import logging
+from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.device_tokens import router as device_tokens_router
 from app.api.ebay_compliance import router as ebay_compliance_router
@@ -10,6 +13,7 @@ from app.api.opportunities import router as opportunities_router
 from app.api.refresh import router as refresh_router
 from app.api.reset_pipeline import router as reset_pipeline_router
 from app.api.rescore_all import router as rescore_all_router
+from app.api.status import router as status_router
 from app.api.trigger_poll import router as trigger_poll_router
 from app.core.logging import setup_logging
 from app.events.bus import EventBus
@@ -24,6 +28,15 @@ app.include_router(reset_pipeline_router, prefix="/api/v1")
 app.include_router(trigger_poll_router, prefix="/api/v1")
 app.include_router(rescore_all_router, prefix="/api/v1")
 app.include_router(ebay_compliance_router, prefix="/api/v1")
+app.include_router(status_router, prefix="/api/v1")
+
+# Mobile web app (replaces the iOS app): static files, same origin as the API
+app.mount("/app", StaticFiles(directory=Path(__file__).parent / "app" / "web", html=True), name="web")
+
+
+@app.get("/", include_in_schema=False)
+async def root():
+    return RedirectResponse("/app/")
 
 logger = logging.getLogger(__name__)
 
