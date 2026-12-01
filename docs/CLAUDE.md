@@ -93,7 +93,7 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 
 ## Production
 - URL: https://flipper-production-dca0.up.railway.app
-- Migrations run automatically via alembic upgrade head on Railway pre-deploy
+- Migrations run in `backend/start.sh` (the Railway startCommand) before uvicorn, bounded by a 90s timeout and Postgres `lock_timeout=15s` / `statement_timeout=60s`; every step logs a `[BOOT]` line — a failed deploy must say where it stopped
 - All prices in pence (integers) — never floats, never pounds
 
 ## Updating this file

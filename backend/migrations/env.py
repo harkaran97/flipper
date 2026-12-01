@@ -70,10 +70,13 @@ def do_run_migrations(connection: Connection) -> None:
 
 async def run_async_migrations() -> None:
     """Run migrations in 'online' mode with an async engine."""
+    # Fail fast instead of hanging: a migration waiting on a lock held by the
+    # running deployment errors after 15s, any single statement after 60s.
     connectable = async_engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args={"server_settings": {"lock_timeout": "15s", "statement_timeout": "60s"}},
     )
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
