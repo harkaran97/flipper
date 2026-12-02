@@ -47,39 +47,56 @@ the cars Flipper is for: spares or repair, near you.
 - `search_sold` gains `exclude_item_id: str | None`; the valuator passes `listing.external_id`.
 - `SoldListing` is unchanged (its name stays; its docstring says "comparable listing").
 
-### 2. LinkUp asks for asking prices, and zeros are cached (V3, V4) — `adapters/linkup/search.py`
+### 2. LinkUp: raw search results only, cheapest tier, validator on every car (V3, V4)
 
-- Prompt: *"What are current UK asking prices for a {vehicle} in good, roadworthy condition?
-  Use AutoTrader UK, eBay Motors UK, Gumtree and dealer listings from the last 3 months.
-  Ignore spares/repair, damaged and write-off listings. Return the median asking price,
-  the lowest and highest asking price, and how many listings you based it on."*
-- Schema fields become `median_asking_price_gbp`, `price_range_low_gbp`,
-  `price_range_high_gbp`, `listing_count`. Map them in `_get_linkup_data`; the
-  `linkup_market_value_cache` columns are reused as-is (median stored in
-  `median_sold_price_gbp`, a naming wart noted in a comment — no migration).
-- Cache **empty** answers too, with `ttl_days = 3` (normal answers keep 30). A zero result
-  must never trigger a second paid call for the same key within 3 days.
+**Principle:** LinkUp is the boss of *search*; Flipper does every computation. No median,
+range or count is ever asked of LinkUp.
 
-### 3. One honest number (V5) — `services/market_valuator.py`
+- Call: `depth="flash"` (lowest tier: ranked sources and snippets), `output_type="searchResults"`
+  (raw results — title, URL, snippet — no generated answer), `from_date` = 90 days ago,
+  `max_results=20`.
+- Query (facts only, no instructions to compute):
+  `"{year} {make} {model} {trim} {engine}L {fuel} for sale UK {mileage_band} miles"` —
+  e.g. `"2018 Nissan Juke Tekna 1.2L petrol for sale UK 60,000 miles"`.
+  `mileage_band` = vehicle mileage rounded to the nearest 10,000; omitted if unknown.
+- New pure parser `parse_linkup_results(results, year) -> list[Comparable]` in
+  `adapters/linkup/search.py`:
+  - one comparable per result; take the result only if its title or snippet names the model
+  - price = the single `£` amount in £300–£100,000 found in the title/snippet; results with
+    **no price or more than one distinct price are skipped** (list pages, finance quotes)
+  - year (19xx/20xx) and mileage (`NN,NNN miles`) parsed when present
+  - source = the URL's domain
+- **Caching:** key = make, model, year, mileage band. Results (parsed comparables) cached
+  14 days; empty results cached 3 days. A key is never paid for twice inside its TTL.
+- **Role in the valuation:** LinkUp comparables join the same pool as eBay's and go through the
+  same `clean_comparables` rules (self, not-roadworthy titles, outliers). LinkUp is called for
+  every car (cheap, and cached per model), so it always acts as the cross-check in step 3.
 
-New pure function `combine_valuation(ebay_asks: list[int], linkup: dict | None) -> dict`
+### 3. One pool of comparables, one honest number (V5)
+
+**New table `comparable_listings`** (brand-new table — `op.create_table`, migration 016,
+idempotent `CREATE TABLE IF NOT EXISTS`): `id, source (ebay|linkup), url (unique),
+title, price_pence, year, mileage, make, model, seen_at`. Every clean comparable is upserted
+by URL. This is the start of Flipper's own asking-price index; later valuations can be read
+from it with no API call.
+
+New pure function `combine_valuation(ebay: list[Comparable], linkup: list[Comparable]) -> dict`
 returning `median_value_pence, low_value_pence, high_value_pence, confidence, comp_count,
 source`:
 
-| Inputs | Asking-price estimate | Confidence |
-|---|---|---|
-| ≥ 3 clean eBay asks and a LinkUp median | mean of the eBay median and LinkUp median | high if ≥ 8 eBay asks, else medium; **one level lower** if the two differ by > 30% |
-| ≥ 3 clean eBay asks only | eBay median | high if ≥ 8, else medium |
-| < 3 eBay asks, LinkUp median with `listing_count` ≥ 5 | LinkUp median | medium |
-| < 3 eBay asks, LinkUp otherwise | LinkUp median | low |
-| nothing usable | 0 | low |
+- Pool = clean eBay + clean LinkUp comparables, de-duplicated by URL. Where year is known,
+  keep year ±1; where both mileages are known, keep within ±40% of the car's mileage.
+- Asking-price estimate = median of the pool.
+- **Confidence (measured by us):** high if ≥ 8 comparables, medium if ≥ 3, else low; then
+  **one level lower** if the eBay median and LinkUp median (each with ≥ 3 comparables) differ
+  by more than 30%. This is LinkUp's validator job.
+- **Asking → sale price:** × `ASK_TO_SALE_FACTOR` (new setting, default **0.90**).
+- `comp_count` = pool size. Range = pool min/max × factor.
+- `source` = `ebay_asking`, `linkup_asking` or `combined` (string column, no migration).
+- `sold_comp_urls` keeps its name; it now holds the pool's URLs (both sources).
 
-- **Asking → sale price:** multiply the estimate by `ASK_TO_SALE_FACTOR` (new setting,
-  default `0.92`). Cars sell below their asking price; this is the assumption, stated.
-- `comp_count` = clean eBay asks + 1 if LinkUp contributed.
-- Range = min/max of clean eBay asks and LinkUp low/high, each × factor.
-- `source` = `ebay_asking`, `linkup_asking`, or `combined` (string column, no migration).
-- `sold_comp_urls` keeps its name; it now holds the **clean** comparables' URLs.
+The old `linkup_market_value_cache` table and structured-output path are no longer used;
+leave the table in place (no drop), remove the dead code.
 
 ### 4. Targeted search (S1) — `adapters/ebay/listings.py`
 
@@ -119,10 +136,10 @@ source`:
 
 ## Open questions (decide before build)
 
-1. **Ask-to-sale factor 0.92** (cars sell for ~8% under asking). Fine, or lower for a more
-   cautious profit figure, e.g. 0.88? *Recommendation: 0.90 — profit is better under- than
-   over-stated for your dad.*
-2. **Poll twice a day** (09:00 and 18:00 UK) now that each poll is targeted? AI cost scales
+1. ~~Ask-to-sale factor~~ — **decided: 0.90.**
+2. **LinkUp tier** — **decided: cheapest (`flash`, raw `searchResults`)**, used as a validator
+   on every car. Owner to confirm flash is the cheapest tier in the LinkUp dashboard.
+3. **Poll twice a day** (09:00 and 18:00 UK) now that each poll is targeted? AI cost scales
    with listings that pass the gates, roughly doubling. *Recommendation: yes, once the first
    few days show the pass rate.*
 
@@ -135,8 +152,11 @@ source`:
    list, and prices outside 0.4×–2.5× of the median; keeps clean ones in order.
 2. `combine_valuation`: every row of the table in step 3, including the > 30% disagreement
    downgrade and the factor.
-3. LinkUp: a zero answer is cached with `ttl_days=3`; a second call for the same key inside
-   3 days makes no request.
+3. LinkUp: called with `depth="flash"`, `output_type="searchResults"`; the parser keeps a
+   result with one price, skips one with none or several, reads year and mileage; an empty
+   result is cached 3 days and a second call for the same key makes no request.
+3b. `comparable_listings`: upsert by URL (seen twice → one row, `seen_at` updated);
+   migration 016 runs twice cleanly.
 4. Search: phrases are queried, results de-duplicated by `itemId`.
 5. Distance: a listing at 80 miles is dropped as `out_of_area`; unknown distance is kept.
 
@@ -148,7 +168,8 @@ source`:
 7. No excluded listing has `value == price` from a single self-match.
 8. `[PRE-FILTER SUMMARY]` shows `out_of_area`; at least 90% of stored listings are within
    50 miles.
-9. LinkUp: non-zero answers for at least half of calls, or cached zeros (no repeat cost).
+9. LinkUp: every call logged with how many results it returned and how many parsed into
+   comparables; repeat keys inside the TTL make no call.
 10. Share of `no_faults_detected` + `negative_profit` falls versus the 1 Dec baseline (18 of 42).
 
 ---
@@ -156,5 +177,7 @@ source`:
 ## After completion
 
 - Milestone table, `docs/CLAUDE.md` rules: "eBay Browse returns live listings only — never
-  call them sold prices"; "cache negative answers from paid APIs".
+  call them sold prices"; "cache negative answers from paid APIs"; "external search APIs
+  return raw results; Flipper does every computation (no medians or counts from an API's
+  generated answer)".
 - Commit: `feat: TASK_041 — honest valuations and a targeted search`.
