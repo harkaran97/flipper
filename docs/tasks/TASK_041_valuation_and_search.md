@@ -94,6 +94,23 @@ source`:
 - `comp_count` = pool size. Range = pool min/max × factor.
 - `source` = `ebay_asking`, `linkup_asking` or `combined` (string column, no migration).
 - `sold_comp_urls` keeps its name; it now holds the pool's URLs (both sources).
+- **The valuation keeps its evidence.** New column `market_values.comparables_json`
+  (migration 016, `ADD COLUMN IF NOT EXISTS`; `market_values`, not `opportunities`) stores a
+  snapshot of exactly what was used and what was ignored:
+  ```json
+  {
+    "used": [
+      {"title": "2018 Nissan Juke Tekna DIG-T", "price_pence": 849500, "year": 2018,
+       "mileage": 61000, "source": "autotrader.co.uk", "url": "https://…"}
+    ],
+    "ignored": {"the car itself": 1, "spares or repair": 6, "price outlier": 2,
+                "different year or mileage": 3},
+    "median_asking_pence": 849500,
+    "factor": 0.90
+  }
+  ```
+  A snapshot, not a join to `comparable_listings`, so the explanation never changes after
+  the fact even if a listing is later updated or removed.
 
 The old `linkup_market_value_cache` table and structured-output path are no longer used;
 leave the table in place (no drop), remove the dead code.
@@ -115,11 +132,32 @@ leave the table in place (no drop), remove the dead code.
   `[PRE-FILTER SUMMARY]`. Unknown distance (lookup failed) is kept.
 - Move the distance lookup ahead of the store so dropped listings never hit the database.
 
-### 6. Web app wording
+### 6. Show the working (API + web app)
 
-- "Sells for (similar cars)" stays. "See the cars it's compared with" becomes
-  **"See similar cars for sale"**. The confidence sentence says "similar cars for sale",
-  not "sold".
+The headline stays one number. Behind it, the user can always see what it's made of, with
+every source explicit.
+
+**API** — `OpportunityDetail` gains:
+```python
+valuation: ValuationBreakdown | None
+# ValuationBreakdown: median_asking_pence, factor, used: list[Comparable], ignored: dict[str, int]
+# Comparable: title, price_pence, year, mileage, source_label, url
+```
+`source_label` is human: `eBay`, `AutoTrader`, `Gumtree`, `Motors.co.uk`, else the domain.
+Built from `market_values.comparables_json`; `None` for rows valued before this task.
+
+**Web app — "What it will sell for" panel:**
+- Headline: *about £7,650*
+- Plain explanation: *"The middle asking price of 9 similar cars for sale is £8,500. Cars
+  usually sell for about 10% less than they're advertised for, so we expect about £7,650."*
+- *"See the 9 cars"* (expandable): one row per comparable — title, year · mileage, asking
+  price, and a **source badge** (eBay / AutoTrader / Gumtree …); each row opens the listing.
+  Sorted by price so the middle one is easy to spot; the median row is marked "middle price".
+- Under the list, the ignored counts in plain words: *"We ignored 12 others: 6 spares or
+  repair, 3 a different year or mileage, 2 unusual prices, 1 was this car."*
+- When eBay and LinkUp disagreed (confidence downgraded): *"eBay and other sites disagree on
+  price for this car — treat this figure with care."*
+- Rows valued before this task fall back to today's "similar cars on eBay" links.
 
 ---
 
@@ -155,6 +193,11 @@ leave the table in place (no drop), remove the dead code.
 3. LinkUp: called with `depth="flash"`, `output_type="searchResults"`; the parser keeps a
    result with one price, skips one with none or several, reads year and mileage; an empty
    result is cached 3 days and a second call for the same key makes no request.
+3c. `combine_valuation` returns the evidence snapshot: every used comparable, ignored counts
+   by reason, the median asking price and the factor; `median × factor == median_value_pence`.
+3d. Detail API returns `valuation` with `source_label`s; web app lists the comparables with
+   source badges and links, marks the middle price, and shows the ignored counts (checked in
+   Chromium at iPhone size).
 3b. `comparable_listings`: upsert by URL (seen twice → one row, `seen_at` updated);
    migration 016 runs twice cleanly.
 4. Search: phrases are queried, results de-duplicated by `itemId`.
