@@ -10,6 +10,22 @@
   const API = "/api/v1";
   const HIDDEN_KEY = "flipper:hidden";
   const screen = document.getElementById("screen");
+  // One persistent container per screen. Switching tabs only shows/hides them,
+  // and a container is rewritten only when its HTML actually changes — so photos
+  // are not torn down and re-created (which made them blink).
+  const views = {};
+  const viewHtml = {};
+  ["feed", "saved", "projects", "car"].forEach((name) => {
+    const el = document.createElement("section");
+    el.hidden = true;
+    screen.appendChild(el);
+    views[name] = el;
+  });
+  function paint(name, html) {
+    if (viewHtml[name] === html) return;
+    viewHtml[name] = html;
+    views[name].innerHTML = html;
+  }
 
   const CLASSES = {
     strong: { label: "Great deal", cls: "great", why: "Big profit, fixes you can do yourself, and plenty of similar cars to compare with." },
@@ -113,18 +129,41 @@
     }
   }
 
+  // After a targeted DOM edit, record what each screen's HTML now is, so the
+  // next render() sees no change and leaves the photos alone.
+  function syncCaches() {
+    viewHtml.feed = renderFeed();
+    viewHtml.saved = renderList("saved");
+    viewHtml.projects = renderList("projects");
+    if (detail) viewHtml.car = renderDetail(detail);
+  }
+
+  function showSaved(id, saved) {
+    const sel = `[data-id="${CSS.escape(id)}"] [data-act="save"]:not(.remove)`;
+    const btns = [...document.querySelectorAll(sel)];
+    if (detail && detail.id === id) btns.push(...document.querySelectorAll('.topbar [data-act="save"]'));
+    btns.forEach((b) => { b.classList.toggle("saved", saved); b.innerHTML = ICON_HEART + (saved ? "Saved" : "Save"); });
+  }
+
+  function showBought(id, bought) {
+    const b = views.car.querySelector(`[data-id="${CSS.escape(id)}"] [data-act="bought"]`);
+    if (b) { b.classList.toggle("on", bought); b.textContent = bought ? "Bought — it's in Projects" : "I bought this"; }
+  }
+
   async function toggleSave(c) {
     const next = !c.saved;
     patchEverywhere(c.id, { saved: next });
-    render();
+    showSaved(c.id, next);
+    syncCaches();
     toast(next ? "Saved. Find it in the Saved tab." : "Removed from Saved");
     try {
       await api(`/opportunities/${c.id}/${next ? "save" : "unsave"}`, { method: "POST" });
       await loadSaved();
-      updateSavedTab();
+      render();
     } catch (e) {
       patchEverywhere(c.id, { saved: !next });
-      render();
+      showSaved(c.id, !next);
+      syncCaches();
       toast("Couldn't save — check your connection");
     }
   }
@@ -132,21 +171,34 @@
   async function toggleBought(c) {
     const next = !c.marked_as_build;
     patchEverywhere(c.id, { marked_as_build: next });
-    render();
+    showBought(c.id, next);
+    syncCaches();
     toast(next ? "Added to Projects" : "Removed from Projects");
     try {
       await api(`/opportunities/${c.id}/${next ? "mark-build" : "unmark-build"}`, { method: "POST" });
       await loadBuilds();
+      render();
     } catch (e) {
       patchEverywhere(c.id, { marked_as_build: !next });
-      render();
+      showBought(c.id, !next);
+      syncCaches();
       toast("Couldn't update — check your connection");
     }
   }
 
   function hide(c) {
     const ids = hiddenIds(); ids.add(c.id); setHidden(ids);
-    render();
+    const card = views.feed.querySelector(`.card[data-id="${CSS.escape(c.id)}"]`);
+    const visible = (state.feed || []).filter((x) => !ids.has(x.id));
+    const shown = state.filter === "great" ? visible.filter((x) => x.opportunity_class === "strong") : visible;
+    if (card && shown.length) {
+      card.remove();
+      const seg = views.feed.querySelector(".segment");
+      if (seg) seg.outerHTML = segmentHtml(visible.length, visible.filter((x) => x.opportunity_class === "strong").length);
+      syncCaches();
+    } else {
+      render();
+    }
     toast("Hidden from your deals", () => { const s = hiddenIds(); s.delete(c.id); setHidden(s); render(); });
   }
 
@@ -191,6 +243,12 @@
     </article>`;
   }
 
+  function segmentHtml(nAll, nGreat) {
+    return `<div class="segment" role="group" aria-label="Show">
+      <button data-filter="all" aria-pressed="${state.filter === "all"}">All deals (${nAll})</button>
+      <button data-filter="great" aria-pressed="${state.filter === "great"}">Great deals (${nGreat})</button></div>`;
+  }
+
   function renderFeed() {
     const st = checkedText(state.status && state.status.last_checked_at);
     const header = `<header class="header"><h1>Deals</h1><p class="status ${st.stale ? "stale" : ""}"><span class="dot"></span>${esc(st.text)}</p></header>`;
@@ -199,9 +257,7 @@
     const visible = state.feed.filter((c) => !hidden.has(c.id));
     const great = visible.filter((c) => c.opportunity_class === "strong");
     const shown = state.filter === "great" ? great : visible;
-    const seg = `<div class="segment" role="group" aria-label="Show">
-      <button data-filter="all" aria-pressed="${state.filter === "all"}">All deals (${visible.length})</button>
-      <button data-filter="great" aria-pressed="${state.filter === "great"}">Great deals (${great.length})</button></div>`;
+    const seg = segmentHtml(visible.length, great.length);
     let body;
     if (!shown.length) {
       const anyHidden = state.feed.length > visible.length;
@@ -315,6 +371,7 @@
 
   // ---------- routing ----------
   let detail = null;
+  let lastScreen = null;
 
   function route() {
     const h = location.hash || "#/";
@@ -329,25 +386,32 @@
     document.getElementById("saved-tab-label").textContent = n ? `Saved (${n})` : "Saved";
   }
 
+  function carHtml(r) {
+    if (detail && detail.id === r.id) return renderDetail(detail);
+    return '<div class="detail"><div class="skeleton" style="margin:0"></div></div>';
+  }
+
   function render() {
     const r = route();
     document.body.classList.toggle("detail-open", r.name === "car");
     document.querySelectorAll(".tabs a").forEach((a) => {
       if (a.dataset.tab === r.name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
-    if (r.name === "feed") screen.innerHTML = renderFeed();
-    else if (r.name === "saved") screen.innerHTML = renderList("saved");
-    else if (r.name === "projects") screen.innerHTML = renderList("projects");
-    else if (detail && detail.id === r.id) screen.innerHTML = renderDetail(detail);
-    else screen.innerHTML = '<div class="detail"><div class="skeleton" style="margin:0"></div></div>';
+    paint("feed", renderFeed());
+    paint("saved", renderList("saved"));
+    paint("projects", renderList("projects"));
+    if (r.name === "car") paint("car", carHtml(r));
+    Object.keys(views).forEach((name) => { views[name].hidden = name !== r.name; });
     updateSavedTab();
   }
 
   async function onRoute() {
     const r = route();
     if (r.name !== "car") state.lastList = location.hash || "#/";
+    const changedScreen = r.name !== lastScreen || r.name === "car";
+    lastScreen = r.name;
     render();
-    window.scrollTo(0, 0);
+    if (changedScreen) window.scrollTo(0, 0);
     try {
       if (r.name === "feed") { await Promise.all([loadFeed(), loadStatus()]); }
       else if (r.name === "saved") { await loadSaved(); }
@@ -359,8 +423,9 @@
       }
       render();
     } catch (e) {
-      screen.innerHTML = (r.name === "car" ? `<div class="topbar"><a class="back" href="${esc(state.lastList)}">${ICON_BACK}Back</a></div>` : "")
-        + emptyHtml(ICON_SEARCH, "Couldn't load", "Flipper's server didn't answer. Check your connection and try again.", '<button class="btn dark" data-act="retry">Try again</button>');
+      paint(r.name, (r.name === "car" ? `<div class="topbar"><a class="back" href="${esc(state.lastList)}">${ICON_BACK}Back</a></div>` : "")
+        + emptyHtml(ICON_SEARCH, "Couldn't load", "Flipper's server didn't answer. Check your connection and try again.", '<button class="btn dark" data-act="retry">Try again</button>'));
+      Object.keys(views).forEach((name) => { views[name].hidden = name !== r.name; });
     }
   }
 
