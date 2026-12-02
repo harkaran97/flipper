@@ -177,8 +177,8 @@ class EbayStubAdapter(BaseListingsAdapter, BaseSoldAdapter, BasePartsAdapter):
         # the cleaning must drop: the Focus stub listing itself, two spares titles
         # and a price outlier.
         def comp(title: str, price: int, ref: str) -> SoldListing:
-            return SoldListing(title=title, sold_price_pence=price, year=year, make=make,
-                               model=model, url=f"https://www.ebay.co.uk/itm/{ref}")
+            return SoldListing(title=title, sold_price_pence=price, year=0, make=make,
+                               model=model, url=f"https://www.ebay.co.uk/itm/{ref}", item_id=ref)
         return [
             comp(f"{year} {make} {model} full service history", 360000, "comp_stub_001"),
             comp(f"{year} {make} {model} 12 months MOT", 380000, "comp_stub_002"),
@@ -190,6 +190,11 @@ class EbayStubAdapter(BaseListingsAdapter, BaseSoldAdapter, BasePartsAdapter):
             comp(f"{year} {make} {model} cherished plate", 1450000, "comp_stub_008"),
             comp("2018 Ford Focus 1.0 EcoBoost Titanium", 390000, "ebay_stub_002"),
         ]
+
+    async def fetch_vehicle_details(self, item_id: str) -> tuple[int | None, int | None]:
+        """Stub item specifics: comp_stub_00N → year 2015–2018, mileage 55–75k."""
+        n = int(item_id[-1]) if item_id[-1:].isdigit() else 0
+        return 2015 + (n % 4), 55000 + (n % 5) * 5000
 
     async def search_parts(self, part_name: str, vehicle: str) -> list[PartListing]:
         return [

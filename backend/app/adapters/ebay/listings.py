@@ -380,7 +380,7 @@ class EbayListingsAdapter(BaseListingsAdapter):
             ),
             "buyerPostalCode": postcode,
             "sort": "newlyListed",
-            "limit": "50",
+            "limit": "200",   # eBay's per-page maximum; most results are outside the radius
             "fieldgroups": "MATCHING_ITEMS",
         }
 

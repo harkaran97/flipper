@@ -99,3 +99,24 @@ def test_linkup_raw_search_uses_cheapest_tier():
     assert captured["max_results"] == 20
     assert "structured_output_schema" not in captured
     assert results == [{"name": "n", "url": "https://u", "content": "c"}]
+
+
+def test_comparables_search_structured_first_then_text_without_year():
+    from app.adapters.ebay.sold import EbaySoldAdapter
+
+    calls = []
+
+    async def fake_get(path, params):
+        calls.append(params)
+        if "aspect_filter" in params:
+            return {"itemSummaries": []}          # e.g. messy model name → no structured match
+        return {"itemSummaries": [{"itemId": "v1|9|0", "title": "2017 Ford Focus Titanium",
+                                   "price": {"value": "5995"}, "itemWebUrl": "https://www.ebay.co.uk/itm/9"}]}
+
+    adapter = EbaySoldAdapter()
+    adapter._client.get = fake_get
+    comps = asyncio.run(adapter.search_sold("Ford", "Focus", 2018))
+    assert calls[0]["aspect_filter"] == "categoryId:9801,Make:{Ford},Model:{Focus}"
+    assert calls[0]["limit"] == "200"
+    assert calls[1]["q"] == "Ford Focus" and "2018" not in calls[1]["q"]
+    assert comps[0].year == 2017 and comps[0].item_id == "v1|9|0" and comps[0].sold_price_pence == 599500
