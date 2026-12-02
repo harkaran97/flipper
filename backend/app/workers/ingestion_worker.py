@@ -68,6 +68,7 @@ async def run_poll_cycle(session, adapter, bus: EventBus) -> dict:
     2. For each listing:
        a. Outside the price band → drop without storing
        b. Check duplicate — skip if seen
+       b2. Further than ebay_max_distance_miles → drop without storing
        c. Store in DB
        d. Fetch full item data (live eBay only) to enrich vehicle + description
        e. Store display fields (photos, town, listing time, distance)
@@ -77,7 +78,7 @@ async def run_poll_cycle(session, adapter, bus: EventBus) -> dict:
     Returns: dict with counts for logging
     """
     stats = {
-        "fetched": 0, "duplicates": 0, "out_of_price_band": 0,
+        "fetched": 0, "duplicates": 0, "out_of_price_band": 0, "out_of_area": 0,
         "not_whole_vehicle": 0, "passed": 0, "skipped": 0,
     }
 
@@ -98,6 +99,17 @@ async def run_poll_cycle(session, adapter, bus: EventBus) -> dict:
 
         if await is_duplicate(session, raw.external_id, raw.source):
             stats["duplicates"] += 1
+            continue
+
+        # Outside the radius: dropped before storing, like the price band.
+        # Unknown distance (lookup failed) is kept.
+        distance_miles = await distance_from_user_miles(raw.postcode)
+        if distance_miles is not None and distance_miles > settings.ebay_max_distance_miles:
+            logger.info(
+                "[INGESTION] Dropping listing %s — %.0f miles away (limit %d)",
+                raw.external_id, distance_miles, settings.ebay_max_distance_miles,
+            )
+            stats["out_of_area"] += 1
             continue
 
         listing = Listing(
@@ -141,7 +153,7 @@ async def run_poll_cycle(session, adapter, bus: EventBus) -> dict:
         listing.image_urls = display["image_urls"]
         listing.location_town = display["location_town"]
         listing.listed_at = display["listed_at"]
-        listing.distance_miles = await distance_from_user_miles(raw.postcode)
+        listing.distance_miles = distance_miles
         logger.info(
             "[INGESTION] Display fields for %s (from %s): images=%d town=%r listed_at=%s distance=%s",
             raw.external_id, "full item" if full_item is not None else "summary",
@@ -230,10 +242,11 @@ async def run_poll_cycle(session, adapter, bus: EventBus) -> dict:
     if total > 0:
         pass_rate = stats["passed"] / total * 100
         logger.info(
-            "[PRE-FILTER SUMMARY] fetched=%d out_of_price_band=%d not_whole_vehicle=%d "
+            "[PRE-FILTER SUMMARY] fetched=%d out_of_price_band=%d out_of_area=%d not_whole_vehicle=%d "
             "passed=%d skipped=%d pass_rate=%.1f%%",
             stats["fetched"],
             stats["out_of_price_band"],
+            stats["out_of_area"],
             stats["not_whole_vehicle"],
             stats["passed"],
             stats["skipped"],

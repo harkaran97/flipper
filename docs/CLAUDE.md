@@ -58,6 +58,9 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - A prompt that asks the AI to infer a field must have a slot for it in the output schema AND a write-back, or the inference is silently lost (year stayed 0 for months this way)
 - The app never re-derives money figures: the API sends every number the UI shows (`fix_cost_pence` so that market − price − fix == profit exactly)
 - eBay Browse `price:[min..max]` is only applied with `priceCurrency:GBP` alongside it — and ingestion re-checks the band in code
+- eBay Browse returns LIVE listings only — never call them sold prices (`soldItems:true` is not a Browse filter; it was silently ignored from March to Dec 2026). Real sold prices need the Marketplace Insights API
+- External search APIs return raw results; Flipper does every computation. Never ask LinkUp (or any generated answer) for a median, range or count
+- Cache negative answers from paid APIs (LinkUp empty results: 7 days) — 44 paid calls a poll returned zeros and were re-asked every day
 
 ## Web app rules (the iOS app is retired — Dec 2026)
 - The app is `backend/app/web/` (plain HTML/CSS/JS, no build step), served by FastAPI at `/app/`; `/` redirects there
@@ -82,6 +85,15 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - All write-off categories (`cat_a` through `cat_n`, fire, flood, salvage) are hard-excluded at scoring
 - Clean title vehicles only surface in the app
 
+## Valuation rules (TASK_041)
+- Market value = median ASKING price of clean comparables (eBay + LinkUp) × `ASK_TO_SALE_FACTOR` (0.90)
+- Both sources go through `services/comparables.py` `clean_comparables()`: the car itself, not-roadworthy titles, year ±1 / mileage ±40%, duplicate URLs, price outliers (0.4×–2.5× median)
+- Confidence from pool size (≥8 high, ≥3 medium), one level lower when eBay and LinkUp medians disagree by > 30%
+- Every valuation stores its evidence in `market_values.comparables_json`; the app shows the cars, their sources and what was ignored
+- Clean comparables are upserted into `comparable_listings` (Flipper's own asking-price index)
+- The eBay search runs one query per phrase in `SEARCH_PHRASES` (spares-or-repair terms), de-duplicated by itemId
+- Listings further than `EBAY_MAX_DISTANCE_MILES` (50) are dropped before storing (`out_of_area`)
+
 ## Pre-filter rules (do not bypass)
 - Pre-filter logic lives in `listing_prefilter.py` — never inline in ingestion worker
 - Three lists: CAR_PARTS (338 terms), FAULT_SIGNALS, OPPORTUNITY_SIGNALS
@@ -94,7 +106,7 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 
 ## Cost controls (do not bypass)
 - Claude Haiku ONLY in the pipeline — never Sonnet without explicit approval
-- LinkUp: cache-first, 30-day TTL — never fire if cache has a result
+- LinkUp: comparables only, `depth="flash"` + `output_type="searchResults"` (cheapest, raw); cache-first per make/model/year/mileage band — 30 days, empty answers 7 days (`LINKUP_CACHE_DAYS`, `LINKUP_EMPTY_CACHE_DAYS`)
 - eBay Parts: 24hr cache in parts_price_cache table
 - Never add new AI calls without approval
 

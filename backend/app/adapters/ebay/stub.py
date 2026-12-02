@@ -94,7 +94,7 @@ class EbayStubAdapter(BaseListingsAdapter, BaseSoldAdapter, BasePartsAdapter):
                     "Needs new clutch and possibly flywheel. Selling as non-runner."
                 ),
                 price_pence=185000,
-                postcode="M4 1HQ",
+                postcode="NG1 5FS",
                 url="https://www.ebay.co.uk/itm/stub002",
                 raw_json={
                     "stub": True,
@@ -103,7 +103,7 @@ class EbayStubAdapter(BaseListingsAdapter, BaseSoldAdapter, BasePartsAdapter):
                     "additionalImages": [
                         {"imageUrl": "https://i.ebayimg.com/images/g/stub0021/s-l225.jpg"},
                     ],
-                    "itemLocation": {"city": "Manchester", "postalCode": "M4****", "country": "GB"},
+                    "itemLocation": {"city": "Nottingham", "postalCode": "NG1****", "country": "GB"},
                     "itemCreationDate": "2026-10-08T18:40:00.000Z",
                     "localizedAspects": [
                         {"name": "Year", "value": "2018"},
@@ -111,6 +111,7 @@ class EbayStubAdapter(BaseListingsAdapter, BaseSoldAdapter, BasePartsAdapter):
                     ],
                 },
             ),
+            # Leeds, ~80 miles from LE4 — dropped as out_of_area before storing.
             RawListing(
                 external_id="ebay_stub_003",
                 source="ebay",
@@ -172,49 +173,22 @@ class EbayStubAdapter(BaseListingsAdapter, BaseSoldAdapter, BasePartsAdapter):
         ]
 
     async def search_sold(self, make: str, model: str, year: int) -> list[SoldListing]:
-        # Realistic UK spares/repair sold comps — median 380000p (£3,800)
-        # Prices match STUB_SOLD_COMPS spec for TASK_006 tests
+        # Comparable cars for sale (asking prices). Five clean ones plus four that
+        # the cleaning must drop: the Focus stub listing itself, two spares titles
+        # and a price outlier.
+        def comp(title: str, price: int, ref: str) -> SoldListing:
+            return SoldListing(title=title, sold_price_pence=price, year=year, make=make,
+                               model=model, url=f"https://www.ebay.co.uk/itm/{ref}")
         return [
-            SoldListing(
-                title="BMW 320d SE spares repair",
-                sold_price_pence=350000,
-                year=year,
-                make=make,
-                model=model,
-                url="https://www.ebay.co.uk/itm/sold_stub_001",
-            ),
-            SoldListing(
-                title="BMW 320d M Sport cat n",
-                sold_price_pence=420000,
-                year=year,
-                make=make,
-                model=model,
-                url="https://www.ebay.co.uk/itm/sold_stub_002",
-            ),
-            SoldListing(
-                title="BMW 320d ES spares",
-                sold_price_pence=380000,
-                year=year,
-                make=make,
-                model=model,
-                url="https://www.ebay.co.uk/itm/sold_stub_003",
-            ),
-            SoldListing(
-                title="BMW 320d 2010 repair",
-                sold_price_pence=395000,
-                year=year,
-                make=make,
-                model=model,
-                url="https://www.ebay.co.uk/itm/sold_stub_004",
-            ),
-            SoldListing(
-                title="BMW 320d non runner sold",
-                sold_price_pence=310000,
-                year=year,
-                make=make,
-                model=model,
-                url="https://www.ebay.co.uk/itm/sold_stub_005",
-            ),
+            comp(f"{year} {make} {model} full service history", 360000, "comp_stub_001"),
+            comp(f"{year} {make} {model} 12 months MOT", 380000, "comp_stub_002"),
+            comp(f"{make} {model} {year} low miles", 395000, "comp_stub_003"),
+            comp(f"{year} {make} {model} one owner", 410000, "comp_stub_004"),
+            comp(f"{year} {make} {model} px welcome", 370000, "comp_stub_005"),
+            comp(f"{make} {model} {year} spares or repair", 150000, "comp_stub_006"),
+            comp(f"{make} {model} non runner", 120000, "comp_stub_007"),
+            comp(f"{year} {make} {model} cherished plate", 1450000, "comp_stub_008"),
+            comp("2018 Ford Focus 1.0 EcoBoost Titanium", 390000, "ebay_stub_002"),
         ]
 
     async def search_parts(self, part_name: str, vehicle: str) -> list[PartListing]:

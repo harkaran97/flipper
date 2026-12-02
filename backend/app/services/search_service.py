@@ -3,8 +3,9 @@ search_service.py
 
 ALL LinkUp web search calls go through this module. No exceptions.
 
-LinkUp fires ONLY when:
-1. eBay sold comps < 3 (market value fallback — TASK_005)
+LinkUp fires ONLY for:
+1. Market value comparables — raw results at the cheapest tier, cached per model for
+   30 days (TASK_041); acts as a cross-check on eBay asking prices
 2. Parts price lookup for repair estimation
 
 Never called for:
@@ -13,46 +14,49 @@ Never called for:
 """
 import logging
 
-from app.adapters.base import SearchResult
-from app.adapters.linkup.stub import PARTS_STUB_DEFAULT, PARTS_STUB_RESULTS, LinkUpStubAdapter
+from app.adapters.linkup.stub import PARTS_STUB_DEFAULT, PARTS_STUB_RESULTS
 import app.adapters.linkup.search as linkup_search
 from config import settings
 
 logger = logging.getLogger(__name__)
 
 
-async def search_market_value(
+def stub_comparable_results(make: str, model: str, year: int) -> list[dict]:
+    """Realistic raw search results for stub mode: three usable, two that must be skipped."""
+    y = year or 2016
+    return [
+        {"name": f"{y} {make} {model} 1.6 5dr", "url": "https://www.autotrader.co.uk/car-details/stub-a",
+         "content": f"{y} {make} {model}, 61,000 miles, full service history. £4,295"},
+        {"name": f"{make} {model} {y}", "url": "https://www.gumtree.com/p/cars/stub-b",
+         "content": f"Lovely {model}, {y}, 58,000 miles, 12 months MOT. £3,950"},
+        {"name": f"{y} {make} {model} SE", "url": "https://www.motors.co.uk/car-stub-c",
+         "content": f"{model} SE {y} 66,500 miles. Price £4,150"},
+        {"name": f"Used {make} {model} for sale", "url": "https://www.autotrader.co.uk/cars/stub-list",
+         "content": f"{model} from £2,995 ... {model} £5,495 ... {model} £3,750"},
+        {"name": f"{make} {model} finance deals", "url": "https://example.com/finance",
+         "content": "No price on this page."},
+    ]
+
+
+async def search_comparables(
     make: str,
     model: str,
     year: int,
-    write_off_label: str,
-    fuel_type: str | None = None,
     trim: str | None = None,
+    fuel_type: str | None = None,
     engine_cc: int | None = None,
-) -> SearchResult:
+    mileage: int | None = None,
+) -> tuple[str, list[dict]]:
     """
-    Fallback market value search via LinkUp.
-    Only fires when eBay returns fewer than 3 sold comps.
-
-    Returns structured_data with median_sold_price_gbp, price_range_low_gbp,
-    price_range_high_gbp from the LinkUp structured output.
+    Raw LinkUp search results for cars comparable to this one (cheapest tier).
+    Returns (query, results). Parsing and every computation happen in
+    services/comparables.py.
     """
+    query = linkup_search.build_comparables_query(make, model, year, trim, fuel_type, engine_cc, mileage)
     if settings.linkup_stub:
-        label_part = f" {write_off_label}" if write_off_label else ""
-        query = f"{make} {model} {year}{label_part} sold price UK"
-        logger.info("Searching market value fallback (stub): %s", query)
-        return await LinkUpStubAdapter().web_search(query)
-
-    logger.info("Searching market value fallback (live): %s %s %d %s", make, model, year, write_off_label)
-    return await linkup_search.search_market_value(
-        make=make,
-        model=model,
-        year=year,
-        write_off_label=write_off_label,
-        fuel_type=fuel_type,
-        trim=trim,
-        engine_cc=engine_cc,
-    )
+        logger.info("[LINKUP] stub comparables for query=%r", query)
+        return query, stub_comparable_results(make, model, year)
+    return query, await linkup_search.search_comparables_raw(query)
 
 
 async def search_parts_price(

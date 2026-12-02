@@ -1,8 +1,9 @@
 """
 market_value.py
 
-Stores the market value estimate for a listing's vehicle,
-derived from sold comps (eBay sold or LinkUp fallback).
+Stores the market value estimate for a listing's vehicle: the median asking
+price of clean comparable cars for sale (eBay + LinkUp) × the ask-to-sale factor.
+comparables_json is the evidence snapshot shown in the app ("See the 9 cars").
 """
 import uuid
 from datetime import datetime
@@ -31,6 +32,7 @@ class MarketValue(Base):
     confidence: Mapped[str] = mapped_column(String(10), nullable=False)
     linkup_fallback_used: Mapped[bool] = mapped_column(Boolean, default=False)
     sold_comp_urls: Mapped[list] = mapped_column(JSON, nullable=True, default=list)
+    comparables_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(default=datetime.utcnow)
 
     def __repr__(self) -> str:

@@ -47,6 +47,24 @@ class FaultPartsBreakdown(BaseModel):
     fault_parts_total_max_pence: int
 
 
+class ComparableCar(BaseModel):
+    title: str
+    price_pence: int
+    year: int | None = None
+    mileage: int | None = None
+    source_label: str        # "eBay", "AutoTrader", "Gumtree", … else the domain
+    url: str
+
+
+class ValuationBreakdown(BaseModel):
+    """What the market value is made of — shown in the app as 'See the N cars'."""
+    median_asking_pence: int
+    factor: float            # asking → sale price, e.g. 0.90
+    used: list[ComparableCar]
+    ignored: dict[str, int]  # plain-English reason → count
+    disagree: bool = False   # eBay and other sites disagree by > 30%
+
+
 class OpportunityCard(BaseModel):
     id: str
     listing_id: str
@@ -146,6 +164,7 @@ class OpportunityDetail(BaseModel):
     day_rate_pence: int
     linkup_fallback_used: bool
     sold_comp_urls: list[str] = []
+    valuation: ValuationBreakdown | None = None  # None for rows valued before TASK_041
 
 
 class OpportunityFeedResponse(BaseModel):

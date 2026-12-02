@@ -220,6 +220,18 @@ Built from `market_values.comparables_json`; `None` for rows valued before this 
 
 ---
 
+## Deviations (as built)
+
+- Cleaning, parsing and combining live in a new `services/comparables.py` (shared by both
+  sources) instead of `sold.py` / `linkup/search.py`.
+- Self-match uses the listing's eBay item number in the comparable's URL, so
+  `search_sold` keeps its signature (no adapter interface change).
+- The LinkUp comparables cache reuses the existing `linkup_market_value_cache` table
+  (key prefix `comps:v2:`, comparables in `raw_response_json`) instead of a new table — no
+  migration; its median columns are unused.
+- Stub cars moved so one (Leeds) exercises `out_of_area`; stub eBay comparables now include
+  a self copy, two spares titles and an outlier.
+
 ## After completion
 
 - Milestone table, `docs/CLAUDE.md` rules: "eBay Browse returns live listings only — never
