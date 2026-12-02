@@ -26,6 +26,18 @@ _UK_CAR_MAKES = [
     "Dacia", "MG",
 ]
 
+# One Browse search per phrase (TASK_041): Flipper is for spares-or-repair cars,
+# not every used car on eBay.
+SEARCH_PHRASES = [
+    "spares or repair",
+    "spares repair",
+    "non runner",
+    "engine fault",
+    "gearbox fault",
+    "needs work",
+    "starts and drives but",
+]
+
 # Normalise VW → Volkswagen for consistency
 _MAKE_ALIASES = {"VW": "Volkswagen"}
 
@@ -349,11 +361,15 @@ class EbayListingsAdapter(BaseListingsAdapter):
         return await self._client.get_item(item_id)
 
     async def search_listings(self, query: str, filters: dict) -> list[RawListing]:
-        """Search eBay for used vehicle listings — broad fetch, no keyword restriction."""
+        """
+        Search eBay for spares-or-repair cars: one Browse search per phrase in
+        SEARCH_PHRASES (newest first), merged and de-duplicated by itemId in the
+        order found. Same category, price band and currency filters for each.
+        """
         postcode = settings.user_postcode
         min_price = settings.min_price_pence // 100
         max_price = settings.max_price_pence // 100
-        params = {
+        base_params = {
             "category_ids": "9801",
             "filter": (
                 f"conditionIds:{{2500|3000|4000|5000|6000|7000}},"
@@ -368,27 +384,44 @@ class EbayListingsAdapter(BaseListingsAdapter):
             "fieldgroups": "MATCHING_ITEMS",
         }
 
-        data = await self._client.get("/item_summary/search", params)
-        items = data.get("itemSummaries", [])
-
-        listings = []
-        for item in items:
+        listings: list[RawListing] = []
+        seen: set[str] = set()
+        for phrase in SEARCH_PHRASES:
             try:
-                price_value = item.get("price", {}).get("value", "0")
-                listing = RawListing(
-                    external_id=item["itemId"],
-                    source="ebay",
-                    title=item["title"],
-                    description=item.get("shortDescription", ""),
-                    price_pence=int(float(price_value) * 100),
-                    postcode=item.get("itemLocation", {}).get("postalCode", ""),
-                    url=item["itemWebUrl"],
-                    raw_json=item,
-                )
-                listings.append(listing)
-            except (KeyError, ValueError) as e:
-                logger.warning("Skipping malformed eBay item: %s", e)
+                data = await self._client.get("/item_summary/search", {**base_params, "q": phrase})
+            except Exception:
+                logger.warning("eBay search failed for phrase %r — continuing", phrase, exc_info=True)
                 continue
+            items = data.get("itemSummaries", [])
+            new = 0
+            for item in items:
+                if item.get("itemId") in seen:
+                    continue
+                listing = _raw_listing_from_summary(item)
+                if listing is None:
+                    continue
+                seen.add(listing.external_id)
+                listings.append(listing)
+                new += 1
+            logger.info("eBay search %r: %d results, %d new", phrase, len(items), new)
 
-        logger.info("eBay Browse API returned %d listings", len(listings))
+        logger.info("eBay Browse API returned %d unique listings across %d phrases", len(listings), len(SEARCH_PHRASES))
         return listings
+
+
+def _raw_listing_from_summary(item: dict) -> RawListing | None:
+    try:
+        price_value = item.get("price", {}).get("value", "0")
+        return RawListing(
+            external_id=item["itemId"],
+            source="ebay",
+            title=item["title"],
+            description=item.get("shortDescription", ""),
+            price_pence=int(float(price_value) * 100),
+            postcode=item.get("itemLocation", {}).get("postalCode", ""),
+            url=item["itemWebUrl"],
+            raw_json=item,
+        )
+    except (KeyError, ValueError) as e:
+        logger.warning("Skipping malformed eBay item: %s", e)
+        return None

@@ -1,12 +1,11 @@
 """
-eBay Live Sold Comps Adapter
+eBay comparables adapter (live).
 
-Implements BaseSoldAdapter using the eBay Browse API.
-Searches for completed/sold vehicle listings on EBAY_GB for price benchmarking.
+Implements BaseSoldAdapter using the eBay Browse API. IMPORTANT: the Browse API
+returns only LIVE listings, so these are ASKING prices of similar cars for sale,
+not sold prices. services/comparables.py cleans them and converts asking → sale.
+Real sold prices need the Marketplace Insights API (not approved yet).
 Only used when EBAY_STUB=false.
-
-Note: Full sold price data requires Marketplace Insights API approval.
-Fallback: Browse API with conditionIds:{3000} (Used) + soldItems filter.
 """
 
 import logging
@@ -20,17 +19,16 @@ EBAY_MOTORS_CATEGORY = "9801"
 
 
 class EbaySoldAdapter(BaseSoldAdapter):
-    """Fetches sold vehicle comps from the eBay Browse API."""
+    """Fetches comparable cars currently for sale from the eBay Browse API."""
 
     def __init__(self) -> None:
         self._client = EbayClient()
 
     async def search_sold(self, make: str, model: str, year: int) -> list[SoldListing]:
         """
-        Search eBay for sold vehicle listings matching make/model/year.
-        Uses Browse API with used condition and sold filter.
-        Omits Unknown make/model and year=0/implausible from query.
-        Returns up to 20 sold comps.
+        Search eBay for cars for sale matching make/model/year (asking prices).
+        Omits Unknown make/model and year=0/implausible from the query.
+        Returns up to 50 raw results; cleaning happens in services/comparables.py.
         """
         query_parts = []
         if make and make.lower() != "unknown":
@@ -48,9 +46,8 @@ class EbaySoldAdapter(BaseSoldAdapter):
         params = {
             "q": query_str,
             "category_ids": EBAY_MOTORS_CATEGORY,
-            "filter": "conditionIds:{3000},soldItems:true",
-            "sort": "endTimeSoonest",
-            "limit": "20",
+            "filter": "conditionIds:{3000},priceCurrency:GBP",
+            "limit": "50",
         }
 
         data = await self._client.get("/item_summary/search", params)

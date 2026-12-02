@@ -28,6 +28,7 @@ import app.models.parts_search_result  # noqa: F401, E402
 import app.models.user_settings  # noqa: F401, E402
 import app.models.parts_price_cache  # noqa: F401, E402
 import app.models.linkup_market_value_cache  # noqa: F401, E402
+import app.models.comparable_listing  # noqa: F401, E402
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

@@ -409,6 +409,7 @@ Take: median of bottom 5 results
 | 39 | Unbreak production: idempotent migration 014, crash-proof scheduler, 14-day feed window, honest /health | ✅ |
 | 40 | Correct and complete data: parts listings, inferred year, scorer guards, price band, display fields (photos, town, distance, fix cost) | ✅ |
 | 41 | Mobile web app served by the backend at `/app/` (replaces the iOS app; add to home screen) | ✅ |
+| 42 | Honest valuations (clean asking-price comparables from eBay + LinkUp, shown in the app) and a targeted spares-or-repair search within 50 miles | ✅ |
 
 ---
 
@@ -452,4 +453,4 @@ ALERT_DISTANCE_MILES=50
 
 ---
 
-*Last updated: Milestone 41 — Mobile web app*
+*Last updated: Milestone 42 — Honest valuations and a targeted search*

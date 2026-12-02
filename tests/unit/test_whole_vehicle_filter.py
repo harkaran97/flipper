@@ -58,3 +58,44 @@ def test_search_sends_price_currency():
     params = adapter._client.get.call_args.args[1]
     assert "priceCurrency:GBP" in params["filter"]
     assert "price:[" in params["filter"]
+
+
+def test_search_runs_each_phrase_and_dedupes_by_item_id():
+    from app.adapters.ebay.listings import SEARCH_PHRASES
+
+    def summary(item_id):
+        return {"itemId": item_id, "title": f"car {item_id}", "price": {"value": "2000"},
+                "itemWebUrl": f"https://www.ebay.co.uk/itm/{item_id}", "itemLocation": {"postalCode": "LE1"}}
+
+    calls = []
+
+    async def fake_get(path, params):
+        calls.append(params["q"])
+        # every phrase returns item A; the second phrase also returns B
+        items = [summary("A")] + ([summary("B")] if len(calls) == 2 else [])
+        return {"itemSummaries": items}
+
+    adapter = EbayListingsAdapter()
+    adapter._client.get = fake_get
+    listings = asyncio.run(adapter.search_listings(query="", filters={}))
+    assert calls == SEARCH_PHRASES
+    assert [x.external_id for x in listings] == ["A", "B"]
+
+
+def test_linkup_raw_search_uses_cheapest_tier():
+    from app.adapters.linkup import search as ls
+
+    captured = {}
+
+    class FakeClient:
+        def search(self, **kwargs):
+            captured.update(kwargs)
+            return {"results": [{"name": "n", "url": "https://u", "content": "c"}]}
+
+    with patch.object(ls, "get_client", lambda: FakeClient()):
+        results = asyncio.run(ls.search_comparables_raw("2018 Nissan Juke for sale UK"))
+    assert captured["depth"] == "flash"
+    assert captured["output_type"] == "searchResults"
+    assert captured["max_results"] == 20
+    assert "structured_output_schema" not in captured
+    assert results == [{"name": "n", "url": "https://u", "content": "c"}]

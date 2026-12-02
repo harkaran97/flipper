@@ -1,101 +1,85 @@
+"""
+LinkUp live search adapter (market value comparables).
+
+Returns raw search results only. Flipper parses prices and computes every value
+itself (services/comparables.py) — LinkUp is never asked for a median or count.
+"""
 import asyncio
 import logging
-from datetime import date
+from datetime import date, timedelta
 
-from app.adapters.base import SearchResult
 from app.adapters.linkup.client import get_client
 
 logger = logging.getLogger(__name__)
 
 
-def build_linkup_query(
+def build_comparables_query(
     make: str,
     model: str,
     year: int,
-    trim: str,
-    fuel_type: str,
-    write_off: str,
+    trim: str | None,
+    fuel_type: str | None,
+    engine_cc: int | None,
+    mileage: int | None,
 ) -> str:
-    clean_make = make.strip() if make and make.lower() != "unknown" else None
-    clean_model = model.strip() if model and model.lower() != "unknown" else None
-
-    name_parts = []
-    if clean_make:
-        name_parts.append(clean_make)
-    if clean_model:
-        make_lower = clean_make.lower() if clean_make else ""
-        model_lower = clean_model.lower()
-        if not make_lower or (not model_lower.startswith(make_lower) and make_lower not in model_lower):
-            name_parts.append(clean_model)
-        elif clean_make:
-            name_parts[-1] = clean_model
-
-    vehicle_parts = [p for p in [
-        str(year) if year and year > 2000 else None,
-        " ".join(name_parts) if name_parts else None,
-        trim if trim and trim.lower() not in ("unknown", "none") else None,
-        fuel_type if fuel_type else None,
-    ] if p]
-    vehicle_str = " ".join(vehicle_parts)
-
-    write_off_note = ""
-    if write_off and write_off not in ("clean", "unknown_writeoff"):
-        write_off_note = f" (Category {write_off} write-off)"
-
-    return (
-        f"What is the current UK market value of a {vehicle_str}{write_off_note}? "
-        f"Search AutoTrader UK, PistonHeads, eBay Motors UK completed listings, "
-        f"and BCA/Manheim auction results. "
-        f"Return only SOLD prices in GBP from the last 6 months. "
-        f"Exclude listings with no sale price. "
-        f"Provide: median sold price, price range low, price range high, sample count."
-    )
+    """
+    Facts only — no instructions to compute. LinkUp finds pages; Flipper parses
+    prices and does every calculation.
+    e.g. "2018 Nissan Juke Tekna 1.2L petrol for sale UK 60,000 miles"
+    """
+    clean_make = make.strip() if make and make.lower() != "unknown" else ""
+    clean_model = model.strip() if model and model.lower() != "unknown" else ""
+    if clean_make and clean_model.lower().startswith(clean_make.lower()):
+        clean_make = ""
+    parts = [
+        str(year) if year and year > 1979 else "",
+        clean_make,
+        clean_model,
+        trim if trim and trim.lower() not in ("unknown", "none") and trim.lower() not in clean_model.lower() else "",
+        f"{round(engine_cc / 1000, 1)}L" if engine_cc and engine_cc > 0 else "",
+        fuel_type.lower() if fuel_type and fuel_type.lower() not in ("unknown", "none") else "",
+        "for sale UK",
+        f"{mileage_band(mileage):,} miles" if mileage_band(mileage) else "",
+    ]
+    return " ".join(p for p in parts if p)
 
 
-async def search_market_value(
-    make: str,
-    model: str,
-    year: int,
-    write_off_label: str,
-    fuel_type: str | None = None,
-    trim: str | None = None,
-    engine_cc: int | None = None,
-) -> SearchResult:
-    query = build_linkup_query(
-        make=make,
-        model=model,
-        year=year,
-        trim=trim or "",
-        fuel_type=fuel_type or "",
-        write_off=write_off_label or "",
-    )
-    schema = '{"type":"object","properties":{"median_sold_price_gbp":{"type":"number"},"price_range_low_gbp":{"type":"number"},"price_range_high_gbp":{"type":"number"},"sample_count":{"type":"integer"}},"required":["median_sold_price_gbp","price_range_low_gbp","price_range_high_gbp","sample_count"]}'
+def mileage_band(mileage: int | None) -> int | None:
+    """Nearest 10,000 miles; None when unknown."""
+    if not mileage or mileage <= 0:
+        return None
+    return max(10_000, int(round(mileage / 10_000.0)) * 10_000)
 
-    logger.info(
-        f"[LINKUP] Querying: query='{query}' depth=standard "
-        f"make={make} model={model} year={year} trim={trim}"
-    )
 
+def _as_dicts(raw) -> list[dict]:
+    """Normalise the SDK's search results (objects or dicts) to plain dicts."""
+    results = getattr(raw, "results", None)
+    if results is None and isinstance(raw, dict):
+        results = raw.get("results", [])
+    out = []
+    for r in results or []:
+        if isinstance(r, dict):
+            out.append({"name": r.get("name"), "url": r.get("url"), "content": r.get("content")})
+        else:
+            out.append({"name": getattr(r, "name", None), "url": getattr(r, "url", None),
+                        "content": getattr(r, "content", None)})
+    return out
+
+
+async def search_comparables_raw(query: str) -> list[dict]:
+    """
+    Raw LinkUp search results for a comparables query: cheapest tier ("flash"),
+    raw "searchResults" (no generated answer), last 90 days, up to 20 results.
+    """
     client = get_client()
-    raw_response = await asyncio.to_thread(
+    raw = await asyncio.to_thread(
         client.search,
         query=query,
-        depth="standard",
-        output_type="structured",
-        structured_output_schema=schema,
+        depth="flash",
+        output_type="searchResults",
+        from_date=date.today() - timedelta(days=90),
+        max_results=20,
     )
-
-    if raw_response and raw_response.get("median_sold_price_gbp"):
-        logger.info(
-            f"[LINKUP] Response: median=£{raw_response.get('median_sold_price_gbp')} "
-            f"low=£{raw_response.get('price_range_low_gbp')} "
-            f"high=£{raw_response.get('price_range_high_gbp')} "
-            f"sample_count={raw_response.get('sample_count')}"
-        )
-    else:
-        logger.warning(
-            f"[LINKUP] Empty/invalid response for query='{query}' — "
-            f"raw={raw_response}"
-        )
-
-    return SearchResult(query=query, summary="", structured_data=raw_response)
+    results = _as_dicts(raw)
+    logger.info("[LINKUP] flash search returned %d results for query=%r", len(results), query)
+    return results

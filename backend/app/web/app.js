@@ -296,10 +296,45 @@
 
   function confidenceText(d) {
     const n = d.market_value_comp_count;
-    if (d.market_value_confidence === "high") return `Based on ${n} similar ${plural(n, "car", "cars")} on eBay. We're fairly confident.`;
-    if (d.market_value_confidence === "medium") return `Based on only ${n} similar ${plural(n, "car", "cars")}. Treat it as a rough guide.`;
+    if (d.market_value_confidence === "high") return `Based on ${n} similar ${plural(n, "car", "cars")} for sale. We're fairly confident.`;
+    if (d.market_value_confidence === "medium") return `Based on only ${n} similar ${plural(n, "car", "cars")} for sale. Treat it as a rough guide.`;
     return `Based on very few similar cars. Check prices yourself before buying.`;
   }
+
+  // "What it will sell for" — the headline plus the cars it's made of, with sources.
+  function sellPanelHtml(d) {
+    const v = d.valuation;
+    if (!v || !v.used || !v.used.length) {
+      const links = (d.sold_comp_urls || []).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener"><span>Similar car ${i + 1}</span><b>${ICON_OUT.replace("<svg", '<svg width="18" height="18" style="fill:none;stroke:currentColor;stroke-width:2.25"')}</b></a>`).join("");
+      return `<section class="panel"><h2>What it will sell for</h2>
+        <p class="big">about ${money(d.market_value_pence)}</p><p>${esc(confidenceText(d))}</p>
+        ${links ? `<details><summary>See similar cars for sale</summary><div class="list">${links}</div></details>` : ""}</section>`;
+    }
+    const n = v.used.length;
+    const pct = Math.round((1 - v.factor) * 100);
+    const explain = `The middle asking price of ${n} similar ${plural(n, "car", "cars")} for sale is ${money(v.median_asking_pence)}.`
+      + (pct > 0 ? ` Cars usually sell for about ${pct}% less than they're advertised for, so we expect about ${money(d.market_value_pence)}.` : "");
+    // used[] is sorted by price; mark the middle one (two for an even count)
+    const mids = n % 2 ? [Math.floor(n / 2)] : [n / 2 - 1, n / 2];
+    const rows = v.used.map((c, i) => {
+      const meta = [c.year, c.mileage ? `${c.mileage.toLocaleString("en-GB")} miles` : null].filter(Boolean).join(" · ");
+      return `<a class="comp ${mids.includes(i) ? "mid" : ""}" href="${esc(c.url)}" target="_blank" rel="noopener">
+        <span><span class="src">${esc(c.source_label)}</span>${esc(c.title)}${meta ? `<small>${esc(meta)}</small>` : ""}${mids.includes(i) ? '<small class="mid-label">middle price</small>' : ""}</span>
+        <b>${money(c.price_pence)}</b></a>`;
+    }).join("");
+    const ignoredEntries = Object.entries(v.ignored || {});
+    const ignoredTotal = ignoredEntries.reduce((t, [, k]) => t + k, 0);
+    const ignored = ignoredTotal
+      ? `<p class="ignored">We ignored ${ignoredTotal} ${plural(ignoredTotal, "other", "others")}: ${ignoredEntries.map(([why, k]) => `${k} ${why}`).join(", ")}.</p>` : "";
+    return `<section class="panel"><h2>What it will sell for</h2>
+      <p class="big">about ${money(d.market_value_pence)}</p>
+      <p>${esc(explain)}</p>
+      ${v.disagree ? '<p class="warn">eBay and other sites disagree on the price of this car — treat this figure with care.</p>' : ""}
+      <p>${esc(confidenceText(d))}</p>
+      <details><summary>See the ${n} ${plural(n, "car", "cars")}</summary><div class="list comps">${rows}</div>${ignored}</details>
+    </section>`;
+  }
+
 
   function renderDetail(d) {
     const cls = classOf(d);
@@ -326,7 +361,6 @@
         : `<div><span>${esc(p.part_name)}<small>${best ? esc(best.supplier) : "No price found yet"}</small></span><b>${best ? money(best.total_cost_pence) : "—"}</b></div>`);
     }));
 
-    const comps = (d.sold_comp_urls || []).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener"><span>Similar car ${i + 1} on eBay</span><b>${ICON_OUT.replace("<svg", '<svg width="18" height="18" style="fill:none;stroke:currentColor;stroke-width:2.25"')}</b></a>`).join("");
 
     return `<div class="topbar">
         <a class="back" href="${esc(state.lastList)}">${ICON_BACK}${state.lastList === "#/saved" ? "Saved" : state.lastList === "#/projects" ? "Projects" : "Deals"}</a>
@@ -354,10 +388,7 @@
 
         <section class="panel"><h2>What's wrong with it</h2>${faults}</section>
 
-        <section class="panel"><h2>What it will sell for</h2>
-          <p class="big">about ${money(d.market_value_pence)}</p><p>${esc(confidenceText(d))}</p>
-          ${comps ? `<details><summary>See the cars it's compared with</summary><div class="list">${comps}</div></details>` : ""}
-        </section>
+        ${sellPanelHtml(d)}
 
         <section class="panel"><h2>Parts you will need</h2>
           <p>${parts.length ? `${parts.length} ${plural(parts.length, "part", "parts")}, about ${money(partsMid)} in total.` : "No parts priced for this car yet."}</p>

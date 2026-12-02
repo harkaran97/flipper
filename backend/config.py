@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     # implausible (a part, a typo or a scam) and is excluded.
     max_value_to_price_ratio: float = 10.0
 
+    # Valuation (TASK_041): comparables are ASKING prices; cars sell below asking
+    ask_to_sale_factor: float = 0.90
+    linkup_cache_days: int = 30        # LinkUp comparables cached per model
+    linkup_empty_cache_days: int = 7   # empty LinkUp answers cached for less
+
     # Parts pricing service
     parts_stub: bool = True           # master override — True forces ALL adapters to stub
     ebay_parts_live: bool = False     # when True AND parts_stub=False, eBay parts runs live

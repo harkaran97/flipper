@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.ebay.listings import upscale_ebay_image
 from app.api.deps import get_session
 from app.api.schemas import (
+    ComparableCar,
     FaultDetail,
     FaultPartsBreakdown,
     OpportunityCard,
@@ -23,6 +24,7 @@ from app.api.schemas import (
     OpportunityFeedResponse,
     PartResult,
     SupplierPrice,
+    ValuationBreakdown,
 )
 from app.models.common_problem import CommonProblem
 from app.models.fault import DetectedFault
@@ -426,6 +428,7 @@ async def get_opportunity_detail(
     market_value = mv_result.scalar_one_or_none()
     linkup_fallback_used = market_value.linkup_fallback_used if market_value else False
     sold_comp_urls = (market_value.sold_comp_urls or []) if market_value else []
+    valuation = _valuation_breakdown(market_value.comparables_json if market_value else None)
 
     card = _format_card(opp, listing, vehicle, list(detected_faults))
     return OpportunityDetail(
@@ -438,7 +441,25 @@ async def get_opportunity_detail(
         day_rate_pence=opp.day_rate_pence,
         linkup_fallback_used=linkup_fallback_used,
         sold_comp_urls=sold_comp_urls,
+        valuation=valuation,
     )
+
+
+def _valuation_breakdown(evidence: dict | None) -> ValuationBreakdown | None:
+    """Build the app's 'See the N cars' data from the stored evidence snapshot."""
+    if not evidence or not evidence.get("used"):
+        return None
+    try:
+        return ValuationBreakdown(
+            median_asking_pence=evidence.get("median_asking_pence", 0),
+            factor=evidence.get("factor", 1.0),
+            used=[ComparableCar(**{k: c.get(k) for k in ComparableCar.model_fields}) for c in evidence["used"]],
+            ignored=evidence.get("ignored") or {},
+            disagree=bool(evidence.get("disagree")),
+        )
+    except Exception as exc:
+        logger.warning("Could not read valuation evidence: %s", exc)
+        return None
 
 
 async def _load_suppliers_from_cache(
