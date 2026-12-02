@@ -64,6 +64,10 @@ class Comparable:
         return d
 
 
+def is_roadworthy_title(title: str) -> bool:
+    return not _NOT_ROADWORTHY_RE.search((title or "").lower())
+
+
 def domain_of(url: str) -> str:
     host = (urlparse(url).hostname or "").lower()
     return host[4:] if host.startswith("www.") else host

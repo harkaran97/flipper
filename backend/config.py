@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     ask_to_sale_factor: float = 0.90
     linkup_cache_days: int = 30        # LinkUp comparables cached per model
     linkup_empty_cache_days: int = 7   # empty LinkUp answers cached for less
+    comps_detail_fetch_max: int = 30   # eBay item-detail calls per valuation (year + mileage)
 
     # Parts pricing service
     parts_stub: bool = True           # master override — True forces ALL adapters to stub

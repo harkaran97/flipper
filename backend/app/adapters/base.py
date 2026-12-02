@@ -16,12 +16,15 @@ class RawListing:
 
 @dataclass
 class SoldListing:
+    """A comparable car (eBay Browse: a live listing, so an ASKING price)."""
     title: str
     sold_price_pence: int
-    year: int
+    year: int              # 0 = unknown
     make: str
     model: str
     url: str = ""
+    item_id: str = ""      # eBay itemId, for fetching full details
+    mileage: int | None = None
 
 
 @dataclass

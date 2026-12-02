@@ -10,12 +10,16 @@ Only used when EBAY_STUB=false.
 
 import logging
 
+import re
+
 from app.adapters.base import BaseSoldAdapter, SoldListing
 from app.adapters.ebay.client import EbayClient
+from app.adapters.ebay.listings import extract_vehicle_from_item
 
 logger = logging.getLogger(__name__)
 
 EBAY_MOTORS_CATEGORY = "9801"
+_YEAR_RE = re.compile(r"\b(19[89]\d|20\d{2})\b")
 
 
 class EbaySoldAdapter(BaseSoldAdapter):
@@ -26,52 +30,68 @@ class EbaySoldAdapter(BaseSoldAdapter):
 
     async def search_sold(self, make: str, model: str, year: int) -> list[SoldListing]:
         """
-        Search eBay for cars for sale matching make/model/year (asking prices).
-        Omits Unknown make/model and year=0/implausible from the query.
-        Returns up to 50 raw results; cleaning happens in services/comparables.py.
-        """
-        query_parts = []
-        if make and make.lower() != "unknown":
-            query_parts.append(make)
-        if model and model.lower() != "unknown":
-            query_parts.append(model)
-        if year and year > 2000:
-            query_parts.append(str(year))
-        query_str = " ".join(query_parts)
+        Cars for sale like this one (asking prices), up to 200.
 
-        if not query_str:
-            logger.warning("eBay sold comps skipped — no usable vehicle fields (make=%s, model=%s, year=%d)", make, model, year)
+        1. eBay's structured Make/Model fields (aspect_filter) — no title matching.
+        2. If that errors or finds nothing (our model names can be messy), a text
+           search for "make model" WITHOUT the year — exact-year text matching was
+           why most cars got 0–6 comparables.
+        Year is read from each title here; year and mileage for shortlisted
+        comparables come from fetch_vehicle_details().
+        """
+        clean_make = make if make and make.lower() != "unknown" else ""
+        clean_model = model if model and model.lower() != "unknown" else ""
+        if not clean_make or not clean_model:
+            logger.warning("eBay comparables skipped — make/model unknown (make=%s, model=%s)", make, model)
             return []
 
-        params = {
-            "q": query_str,
+        base = {
             "category_ids": EBAY_MOTORS_CATEGORY,
             "filter": "conditionIds:{3000},priceCurrency:GBP",
-            "limit": "50",
+            "limit": "200",
         }
+        items: list[dict] = []
+        try:
+            data = await self._client.get("/item_summary/search", {
+                **base,
+                "aspect_filter": f"categoryId:{EBAY_MOTORS_CATEGORY},Make:{{{clean_make}}},Model:{{{clean_model}}}",
+            })
+            items = data.get("itemSummaries", []) or []
+            logger.info("eBay comparables (structured Make=%s Model=%s): %d results", clean_make, clean_model, len(items))
+        except Exception as exc:
+            logger.warning("eBay structured comparables search failed (%s) — falling back to text", exc)
 
-        data = await self._client.get("/item_summary/search", params)
-        items = data.get("itemSummaries", [])
+        if not items:
+            query = f"{clean_make} {clean_model}"
+            data = await self._client.get("/item_summary/search", {**base, "q": query})
+            items = data.get("itemSummaries", []) or []
+            logger.info("eBay comparables (text %r, no year): %d results", query, len(items))
 
         listings = []
         for item in items:
             try:
                 price_value = item.get("price", {}).get("value", "0")
-                listing = SoldListing(
-                    title=item["title"],
+                title = item["title"]
+                year_m = _YEAR_RE.search(title)
+                listings.append(SoldListing(
+                    title=title,
                     sold_price_pence=int(float(price_value) * 100),
-                    year=year,
+                    year=int(year_m.group(1)) if year_m else 0,
                     make=make,
                     model=model,
                     url=item.get("itemWebUrl", ""),
-                )
-                listings.append(listing)
+                    item_id=item.get("itemId", ""),
+                ))
             except (KeyError, ValueError) as e:
-                logger.warning("Skipping malformed eBay sold item: %s", e)
-                continue
-
-        logger.info(
-            "eBay sold comps returned %d results for query=%r",
-            len(listings), query_str,
-        )
+                logger.warning("Skipping malformed eBay comparable: %s", e)
         return listings
+
+    async def fetch_vehicle_details(self, item_id: str) -> tuple[int | None, int | None]:
+        """(year, mileage) from a listing's full item specifics; (None, None) on failure."""
+        try:
+            item = await self._client.get_item(item_id)
+        except Exception as exc:
+            logger.warning("eBay item details failed for %s: %s", item_id, exc)
+            return None, None
+        vehicle, _missing = extract_vehicle_from_item(item)
+        return (vehicle.get("year") or None), vehicle.get("mileage")

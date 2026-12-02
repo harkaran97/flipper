@@ -43,6 +43,7 @@ from app.services.comparables import (
     clean_comparables,
     combine_valuation,
     domain_of,
+    is_roadworthy_title,
     item_number,
     parse_linkup_results,
 )
@@ -170,6 +171,48 @@ async def _linkup_comparables(
     return comps
 
 
+async def _add_vehicle_details(
+    session: AsyncSession,
+    comps: list[Comparable],
+    item_ids: dict[str, str],
+    year: int,
+) -> None:
+    """
+    Fill year and mileage on eBay comparables (search results carry neither).
+    Known values come from comparable_listings first (no call); otherwise up to
+    settings.comps_detail_fetch_max item-detail requests, for the shortlisted
+    comparables only: roadworthy title, and title year within ±1 or unknown.
+    """
+    urls = [c.url for c in comps]
+    if not urls:
+        return
+    known = {
+        row.url: row for row in (await session.execute(
+            select(ComparableListing).where(ComparableListing.url.in_(urls))
+        )).scalars().all()
+    }
+    adapter = get_sold_adapter()
+    fetched = 0
+    for c in comps:
+        row = known.get(c.url)
+        if row is not None and (row.year or row.mileage):
+            c.year = c.year or row.year
+            c.mileage = c.mileage or row.mileage
+            continue
+        if c.mileage is not None or not is_roadworthy_title(c.title):
+            continue
+        if year and c.year and abs(c.year - year) > 1:
+            continue
+        if fetched >= settings.comps_detail_fetch_max or not item_ids.get(c.url):
+            continue
+        detail_year, detail_mileage = await adapter.fetch_vehicle_details(item_ids[c.url])
+        fetched += 1
+        c.year = detail_year or c.year
+        c.mileage = detail_mileage
+    logger.info("[VALUATION] eBay comparables details: %d fetched, %d from comparable_listings", fetched,
+                sum(1 for c in comps if c.url in known))
+
+
 async def _upsert_comparables(session: AsyncSession, comps: list[Comparable], vehicle: Vehicle) -> None:
     """Record every clean comparable in comparable_listings (one row per URL)."""
     now = datetime.utcnow()
@@ -232,9 +275,10 @@ async def estimate_market_value(
         ebay_raw = []
     ebay_comps = [
         Comparable(title=r.title, price_pence=r.sold_price_pence, url=r.url,
-                   source=domain_of(r.url) or "ebay.co.uk", year=None, mileage=None)
+                   source=domain_of(r.url) or "ebay.co.uk", year=r.year or None, mileage=r.mileage)
         for r in ebay_raw if r.sold_price_pence > 0 and r.url
     ]
+    await _add_vehicle_details(session, ebay_comps, {r.url: r.item_id for r in ebay_raw}, year)
 
     # 2b. LinkUp comparables (cheapest tier, cached per model)
     linkup_comps = await _linkup_comparables(session, vehicle, listing_id)
@@ -262,7 +306,14 @@ async def estimate_market_value(
 
     # 4. Persist
     try:
-        await _upsert_comparables(session, ebay_used + linkup_used, vehicle)
+        # Every roadworthy car we know the year or mileage of (not just the ones used
+        # for this valuation) — accurate data for other years, and no repeat detail calls.
+        self_num = clean_kwargs["self_item_number"]
+        to_store = {c.url: c for c in ebay_used + linkup_used}
+        for c in ebay_comps + linkup_comps:
+            if (c.year or c.mileage) and is_roadworthy_title(c.title) and not (self_num and self_num in c.url):
+                to_store.setdefault(c.url, c)
+        await _upsert_comparables(session, list(to_store.values()), vehicle)
     except Exception:
         logger.error("[VALUATION] comparable_listings upsert failed for listing %s", listing_id, exc_info=True)
 

@@ -91,7 +91,9 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - Confidence from pool size (≥8 high, ≥3 medium), one level lower when eBay and LinkUp medians disagree by > 30%
 - Every valuation stores its evidence in `market_values.comparables_json`; the app shows the cars, their sources and what was ignored
 - Clean comparables are upserted into `comparable_listings` (Flipper's own asking-price index)
-- The eBay search runs one query per phrase in `SEARCH_PHRASES` (spares-or-repair terms), de-duplicated by itemId
+- eBay comparables: structured `aspect_filter` Make/Model first (200 results), text "make model" with NO year as fallback — exact-year text search gave 0–6 results per car
+- eBay search results carry no year or mileage: up to `COMPS_DETAIL_FETCH_MAX` (30) item-detail calls per valuation for shortlisted comparables, reused from `comparable_listings` (every roadworthy car looked up is stored) so a car's details are fetched once
+- The eBay search runs one query per phrase in `SEARCH_PHRASES` (spares-or-repair terms), 200 results each, de-duplicated by itemId
 - Listings further than `EBAY_MAX_DISTANCE_MILES` (50) are dropped before storing (`out_of_area`)
 
 ## Pre-filter rules (do not bypass)
