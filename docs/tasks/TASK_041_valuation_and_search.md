@@ -67,7 +67,9 @@ range or count is ever asked of LinkUp.
   - year (19xx/20xx) and mileage (`NN,NNN miles`) parsed when present
   - source = the URL's domain
 - **Caching:** key = make, model, year, mileage band. Results (parsed comparables) cached
-  14 days; empty results cached 3 days. A key is never paid for twice inside its TTL.
+  **30 days** (asking prices don't move much within a month); empty results cached **7 days**
+  (often just not indexed yet). A key is never paid for twice inside its TTL. TTLs are
+  settings: `LINKUP_CACHE_DAYS=30`, `LINKUP_EMPTY_CACHE_DAYS=7`.
 - **Role in the valuation:** LinkUp comparables join the same pool as eBay's and go through the
   same `clean_comparables` rules (self, not-roadworthy titles, outliers). LinkUp is called for
   every car (cheap, and cached per model), so it always acts as the cross-check in step 3.
@@ -192,7 +194,8 @@ Built from `market_values.comparables_json`; `None` for rows valued before this 
    downgrade and the factor.
 3. LinkUp: called with `depth="flash"`, `output_type="searchResults"`; the parser keeps a
    result with one price, skips one with none or several, reads year and mileage; an empty
-   result is cached 3 days and a second call for the same key makes no request.
+   result is cached 7 days, a non-empty one 30 days, and a second call for the same key
+   inside its TTL makes no request.
 3c. `combine_valuation` returns the evidence snapshot: every used comparable, ignored counts
    by reason, the median asking price and the factor; `median × factor == median_value_pence`.
 3d. Detail API returns `valuation` with `source_label`s; web app lists the comparables with
