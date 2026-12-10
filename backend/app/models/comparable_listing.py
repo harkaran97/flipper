@@ -8,7 +8,7 @@ read from here with no API call.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Integer, String, Text
+from sqlalchemy import Boolean, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -27,5 +27,12 @@ class ComparableListing(Base):
     mileage: Mapped[int | None] = mapped_column(Integer, nullable=True)
     make: Mapped[str | None] = mapped_column(String(100), nullable=True)
     model: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # Spec (TASK_042, migration 017) — from eBay item specifics or the LinkUp snippet
+    engine_cc: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    fuel: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    transmission: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    variant: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    performance: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    details_fetched_at: Mapped[datetime | None] = mapped_column(nullable=True)  # eBay item specifics read
     first_seen_at: Mapped[datetime] = mapped_column(default=datetime.utcnow, nullable=False)
     seen_at: Mapped[datetime] = mapped_column(default=datetime.utcnow, nullable=False)

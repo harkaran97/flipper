@@ -46,6 +46,7 @@ async def init_db() -> None:
     import app.models.listing_fault_outcome  # noqa: F401
     import app.models.parts_price_observation  # noqa: F401
     import app.models.comparable_listing  # noqa: F401
+    import app.models.valuation_index  # noqa: F401
 
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)

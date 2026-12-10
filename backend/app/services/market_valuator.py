@@ -3,27 +3,33 @@ market_valuator.py
 
 Estimates what a car will sell for once repaired.
 
-Rules (TASK_041):
+Rules (TASK_041, TASK_042 W1):
 - Comparables are ASKING prices of similar, roadworthy cars for sale — from eBay
   (Browse API, live listings) and LinkUp (raw search results, cheapest tier).
   Neither is a sold price, and nothing is ever computed by an external API.
-- Both sources go through the same cleaning (services/comparables.py): the car
-  itself, spares/repair/damaged titles, a different year or mileage, and price
-  outliers are dropped.
-- Value = median asking price of the pool × settings.ask_to_sale_factor.
+- Every car has an EQUIVALENT (services/equivalents.py): make · model · variant ·
+  engine · fuel · transmission · year. Comparables must match the subject's spec
+  (fuel, engine ±10%, performance flag, variant code) and year ±1; with fewer than 5
+  the rules widen (year ±2, then engine ±20%) and the step is recorded.
+- The clean comparables of an equivalent are kept in valuation_index. A car whose
+  equivalent has a row fresher than settings.valuation_index_days is valued from it
+  with NO API calls; otherwise eBay + LinkUp are searched and the row is rebuilt.
+- Each car is valued from the nearest-mileage comparables of its equivalent:
+  median asking price × settings.ask_to_sale_factor.
 - Confidence is measured from the pool size; one level lower when eBay and LinkUp
   disagree by more than 30%.
 - LinkUp results are cached per make/model/year/mileage band (30 days; empty
-  answers 7 days). Every clean comparable is upserted into comparable_listings.
-- The evidence (cars used, cars ignored and why) is stored on market_values and
-  shown in the app.
+  answers 7 days). Every roadworthy comparable is upserted into comparable_listings
+  with its spec, so an eBay car's details are fetched once.
+- The evidence (cars used, cars ignored and why, widening step) is stored on
+  market_values and shown in the app.
 - Never blocks the pipeline — always produces an estimate, even if zero/low.
 """
 import logging
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,16 +43,18 @@ from app.models.exterior_condition import ExteriorCondition
 from app.models.linkup_market_value_cache import LinkupMarketValueCache
 from app.models.listing import Listing
 from app.models.market_value import MarketValue
+from app.models.valuation_index import ValuationIndex
 from app.models.vehicle import Vehicle
 from app.services.comparables import (
     Comparable,
-    clean_comparables,
-    combine_valuation,
+    clean_with_widening,
     domain_of,
     is_roadworthy_title,
     item_number,
     parse_linkup_results,
+    value_from_snapshot,
 )
+from app.services.equivalents import Spec, equivalent_key, spec_mismatch, spec_of, spec_of_vehicle
 from app.services.search_service import search_comparables
 from config import settings
 
@@ -56,6 +64,11 @@ logger = logging.getLogger(__name__)
 SUPPRESS_TRIM_IN_QUERY = {"unknown", "none", "", "base", "standard", "n/a", "na"}
 
 LINKUP_CACHE_PREFIX = "comps:v2:"
+
+# Detail fetches are skipped for comparables whose title already shows they can't match
+# even at the widest step.
+_WIDEST_YEAR = 2
+_WIDEST_ENGINE = 0.20
 
 
 def get_sold_adapter():
@@ -134,7 +147,12 @@ async def _linkup_comparables(
     if cached is not None and cached.created_at + timedelta(days=cached.ttl_days) > datetime.utcnow():
         stored = (cached.raw_response_json or {}).get("comparables", [])
         logger.info("[LINKUP] cache HIT key=%s comparables=%d (no call)", key, len(stored))
-        return [Comparable(**{k: v for k, v in c.items() if k != "source_label"}) for c in stored]
+        comps = [Comparable.from_dict(c) for c in stored]
+        for c in comps:
+            # Entries cached before TASK_042 carry no spec: read what the title shows.
+            c.apply_spec(spec_of({}, c.title, make_hint=vehicle.make))
+            c.origin = "linkup"
+        return comps
 
     try:
         query, results = await search_comparables(
@@ -145,7 +163,7 @@ async def _linkup_comparables(
         logger.error("[LINKUP] search failed for listing %s", listing_id, exc_info=True)
         return []
 
-    comps = parse_linkup_results(results, vehicle.model)
+    comps = parse_linkup_results(results, vehicle.model, make=vehicle.make)
     logger.info(
         "[LINKUP] key=%s results=%d parsed_comparables=%d query=%r",
         key, len(results), len(comps), query,
@@ -171,69 +189,203 @@ async def _linkup_comparables(
     return comps
 
 
+def _fill_from_row(c: Comparable, row: ComparableListing) -> None:
+    c.year = c.year or row.year
+    c.mileage = c.mileage or row.mileage
+    c.engine_cc = c.engine_cc or row.engine_cc
+    c.fuel = c.fuel or row.fuel
+    c.transmission = c.transmission or row.transmission
+    c.variant = c.variant or row.variant
+    c.performance = bool(c.performance or row.performance)
+
+
 async def _add_vehicle_details(
     session: AsyncSession,
     comps: list[Comparable],
     item_ids: dict[str, str],
-    year: int,
-) -> None:
+    subject: Spec,
+    make: str,
+) -> set[str]:
     """
-    Fill year and mileage on eBay comparables (search results carry neither).
-    Known values come from comparable_listings first (no call); otherwise up to
-    settings.comps_detail_fetch_max item-detail requests, for the shortlisted
-    comparables only: roadworthy title, and title year within ±1 or unknown.
+    Fill year, mileage and spec (engine, fuel, transmission, variant, performance) on
+    eBay comparables — search results carry none of them. Known values come from
+    comparable_listings first (no call); otherwise up to settings.comps_detail_fetch_max
+    item-detail requests, for shortlisted comparables only: roadworthy title, title year
+    within ±2 or unknown, and a title that doesn't already show a different spec.
+    Returns the URLs whose details were fetched now.
     """
+    fetched_urls: set[str] = set()
     urls = [c.url for c in comps]
     if not urls:
-        return
+        return fetched_urls
     known = {
         row.url: row for row in (await session.execute(
             select(ComparableListing).where(ComparableListing.url.in_(urls))
         )).scalars().all()
     }
     adapter = get_sold_adapter()
-    fetched = 0
+    reused = 0
     for c in comps:
+        c.origin = "ebay"
+        title_spec = spec_of({}, c.title, make_hint=make)
         row = known.get(c.url)
-        if row is not None and (row.year or row.mileage):
-            c.year = c.year or row.year
-            c.mileage = c.mileage or row.mileage
+        if row is not None and row.details_fetched_at is not None:
+            _fill_from_row(c, row)
+            c.apply_spec(title_spec)
+            reused += 1
             continue
-        if c.mileage is not None or not is_roadworthy_title(c.title):
-            continue
-        if year and c.year and abs(c.year - year) > 1:
-            continue
-        if fetched >= settings.comps_detail_fetch_max or not item_ids.get(c.url):
-            continue
-        detail_year, detail_mileage = await adapter.fetch_vehicle_details(item_ids[c.url])
-        fetched += 1
-        c.year = detail_year or c.year
-        c.mileage = detail_mileage
-    logger.info("[VALUATION] eBay comparables details: %d fetched, %d from comparable_listings", fetched,
-                sum(1 for c in comps if c.url in known))
+        shortlisted = (
+            is_roadworthy_title(c.title)
+            and not (subject.year and title_spec.year and abs(title_spec.year - subject.year) > _WIDEST_YEAR)
+            and not spec_mismatch(subject, title_spec, _WIDEST_ENGINE)
+        )
+        if shortlisted and len(fetched_urls) < settings.comps_detail_fetch_max and item_ids.get(c.url):
+            details = await adapter.fetch_comparable_details(item_ids[c.url])
+            fetched_urls.add(c.url)
+            if details:
+                spec = spec_of(details, details.get("title") or c.title, make_hint=make)
+                c.year = details.get("year") or c.year
+                c.mileage = details.get("mileage")
+                c.engine_cc, c.fuel, c.transmission = spec.engine_cc, spec.fuel, spec.transmission
+                c.variant, c.performance = spec.variant, spec.performance
+        elif row is not None:
+            _fill_from_row(c, row)
+            reused += 1
+        c.apply_spec(title_spec)
+    logger.info("[VALUATION] eBay comparables details: %d fetched, %d from comparable_listings",
+                len(fetched_urls), reused)
+    return fetched_urls
 
 
-async def _upsert_comparables(session: AsyncSession, comps: list[Comparable], vehicle: Vehicle) -> None:
-    """Record every clean comparable in comparable_listings (one row per URL)."""
+async def _upsert_comparables(
+    session: AsyncSession,
+    comps: list[Comparable],
+    vehicle: Vehicle,
+    fetched_urls: set[str],
+) -> None:
+    """Record comparables in comparable_listings (one row per URL), spec included."""
     now = datetime.utcnow()
     for c in comps:
         stmt = pg_insert(ComparableListing).values(
             id=uuid.uuid4(), url=c.url, source=c.source, title=c.title, price_pence=c.price_pence,
             year=c.year, mileage=c.mileage, make=vehicle.make, model=vehicle.model,
+            engine_cc=c.engine_cc, fuel=c.fuel, transmission=c.transmission, variant=c.variant,
+            performance=c.performance, details_fetched_at=now if c.url in fetched_urls else None,
             first_seen_at=now, seen_at=now,
-        ).on_conflict_do_update(
+        )
+        ex = stmt.excluded
+        stmt = stmt.on_conflict_do_update(
             index_elements=[ComparableListing.url],
-            set_={"price_pence": c.price_pence, "title": c.title, "seen_at": now},
+            set_={
+                "price_pence": c.price_pence, "title": c.title, "seen_at": now,
+                "year": func.coalesce(ex.year, ComparableListing.year),
+                "mileage": func.coalesce(ex.mileage, ComparableListing.mileage),
+                "engine_cc": func.coalesce(ex.engine_cc, ComparableListing.engine_cc),
+                "fuel": func.coalesce(ex.fuel, ComparableListing.fuel),
+                "transmission": func.coalesce(ex.transmission, ComparableListing.transmission),
+                "variant": func.coalesce(ex.variant, ComparableListing.variant),
+                "performance": func.coalesce(ex.performance, ComparableListing.performance),
+                "details_fetched_at": func.coalesce(ex.details_fetched_at, ComparableListing.details_fetched_at),
+            },
         )
         await session.execute(stmt)
 
 
-def _merge_ignored(*dicts: dict[str, int]) -> dict[str, int]:
-    out: dict[str, int] = {}
-    for d in dicts:
-        for k, v in d.items():
-            out[k] = out.get(k, 0) + v
-    return out
+async def _fresh_index_row(session: AsyncSession, key: str) -> ValuationIndex | None:
+    """The equivalent's index row if it has comparables and is fresher than valuation_index_days."""
+    try:
+        row = (await session.execute(
+            select(ValuationIndex).where(ValuationIndex.equivalent_key == key)
+        )).scalar_one_or_none()
+    except Exception:
+        logger.error("[VALUATION] index lookup failed for key=%s", key, exc_info=True)
+        return None
+    if row is None or not row.comp_count:
+        return None
+    if row.refreshed_at + timedelta(days=settings.valuation_index_days) <= datetime.utcnow():
+        return None
+    return row
+
+
+async def _rebuild_index(
+    session: AsyncSession,
+    key: str,
+    subject: Spec,
+    listing: Listing | None,
+    vehicle: Vehicle,
+) -> tuple[list[dict], dict[str, int], str, datetime]:
+    """
+    Search eBay + LinkUp for the equivalent, clean with widening (no mileage rule — the
+    index serves every mileage), upsert comparables and the valuation_index row.
+    Returns (snapshot, ignored incl. this car, widening step, refreshed_at).
+    """
+    make, model, year = vehicle.make, vehicle.model, vehicle.year
+    try:
+        ebay_raw = await get_sold_adapter().search_sold(make, model, year)
+    except Exception:
+        logger.error("[VALUATION] eBay comparables fetch failed for listing %s", vehicle.listing_id, exc_info=True)
+        ebay_raw = []
+    ebay_comps = [
+        Comparable(title=r.title, price_pence=r.sold_price_pence, url=r.url,
+                   source=domain_of(r.url) or "ebay.co.uk", year=r.year or None, mileage=r.mileage,
+                   origin="ebay")
+        for r in ebay_raw if r.sold_price_pence > 0 and r.url
+    ]
+    fetched_urls = await _add_vehicle_details(
+        session, ebay_comps, {r.url: r.item_id for r in ebay_raw}, subject, make)
+    linkup_comps = await _linkup_comparables(session, vehicle, vehicle.listing_id)
+
+    self_num = item_number(listing.external_id if listing else None)
+    cleaned = clean_with_widening(
+        ebay_comps, linkup_comps, subject=subject, self_item_number=self_num,
+        self_url=listing.url if listing else None, year=year or None, mileage=None,
+    )
+    used = cleaned["ebay"] + cleaned["linkup"]
+    snapshot = [c.as_dict() for c in used]
+    ignored = cleaned["ignored"]
+    index_ignored = {k: v for k, v in ignored.items() if k != "self"}
+    prices = sorted(c.price_pence for c in used)
+    median_ask = 0
+    if prices:
+        mid = len(prices) // 2
+        median_ask = prices[mid] if len(prices) % 2 else (prices[mid - 1] + prices[mid]) // 2
+    now = datetime.utcnow()
+    logger.info(
+        "[VALUATION] index REBUILD key=%s step=%s ebay=%d/%d linkup=%d/%d (matched/raw) ignored=%s",
+        key, cleaned["step"], len(cleaned["ebay"]), len(ebay_comps), len(cleaned["linkup"]),
+        len(linkup_comps), ignored,
+    )
+    other_spec = [c for c in ebay_comps + linkup_comps
+                  if is_roadworthy_title(c.title) and spec_mismatch(subject, c.spec(), _WIDEST_ENGINE)]
+    if other_spec:
+        logger.info("[VALUATION] key=%s different engine or version: %s", key, "; ".join(
+            f"{c.title[:50]} ({c.variant or '?'}, {c.engine_cc or '?'}cc, {c.fuel or '?'}"
+            f"{', performance' if c.performance else ''})" for c in other_spec[:10]))
+
+    try:
+        # Every roadworthy car we know anything about (not just the ones matched):
+        # accurate data for other equivalents, and no repeat detail calls.
+        to_store = {c.url: c for c in used}
+        for c in ebay_comps + linkup_comps:
+            known = c.year or c.mileage or c.engine_cc or c.variant or c.performance or c.url in fetched_urls
+            if known and is_roadworthy_title(c.title) and not (self_num and self_num in c.url):
+                to_store.setdefault(c.url, c)
+        await _upsert_comparables(session, list(to_store.values()), vehicle, fetched_urls)
+    except Exception:
+        logger.error("[VALUATION] comparable_listings upsert failed for key=%s", key, exc_info=True)
+
+    values = dict(
+        make=subject.make, model=subject.model, year=subject.year, spec_json=subject.as_dict(),
+        comparables_json=snapshot, ignored_json=index_ignored, median_asking_pence=median_ask,
+        widening_step=cleaned["step"], comp_count=len(used), refreshed_at=now,
+    )
+    try:
+        stmt = pg_insert(ValuationIndex).values(id=uuid.uuid4(), equivalent_key=key, **values)
+        await session.execute(stmt.on_conflict_do_update(index_elements=[ValuationIndex.equivalent_key],
+                                                         set_=values))
+    except Exception:
+        logger.error("[VALUATION] valuation_index upsert failed for key=%s", key, exc_info=True)
+    return snapshot, ignored, cleaned["step"], now
 
 
 async def estimate_market_value(
@@ -242,10 +394,11 @@ async def estimate_market_value(
     bus: EventBus,
 ) -> None:
     """
-    1. Load listing + vehicle (+ write-off category for the record)
-    2. eBay comparables (asking prices) and LinkUp comparables (cache-first)
-    3. Clean both with the same rules; combine into one value + evidence
-    4. Upsert comparables, store MarketValue, emit MARKET_VALUE_ESTIMATED
+    1. Load listing + vehicle (+ write-off category for the record); work out its equivalent
+    2. valuation_index row fresh → use its comparables (no API calls);
+       else search eBay + LinkUp, clean with widening, rebuild the row
+    3. Nearest-mileage comparables of the equivalent → one value + evidence
+    4. Store MarketValue, emit MARKET_VALUE_ESTIMATED
     """
     listing = (await session.execute(select(Listing).where(Listing.id == listing_id))).scalar_one_or_none()
     vehicle = (await session.execute(select(Vehicle).where(Vehicle.listing_id == listing_id))).scalar_one_or_none()
@@ -267,55 +420,43 @@ async def estimate_market_value(
         logger.warning("[VALUATION] Skipping market value — insufficient vehicle data for listing %s", listing_id)
         return
 
-    # 2a. eBay comparables (asking prices of cars for sale)
-    try:
-        ebay_raw = await get_sold_adapter().search_sold(make, model, year)
-    except Exception:
-        logger.error("[VALUATION] eBay comparables fetch failed for listing %s", listing_id, exc_info=True)
-        ebay_raw = []
-    ebay_comps = [
-        Comparable(title=r.title, price_pence=r.sold_price_pence, url=r.url,
-                   source=domain_of(r.url) or "ebay.co.uk", year=r.year or None, mileage=r.mileage)
-        for r in ebay_raw if r.sold_price_pence > 0 and r.url
-    ]
-    await _add_vehicle_details(session, ebay_comps, {r.url: r.item_id for r in ebay_raw}, year)
+    subject = spec_of_vehicle(vehicle, listing.title if listing else "")
+    key = equivalent_key(subject)
 
-    # 2b. LinkUp comparables (cheapest tier, cached per model)
-    linkup_comps = await _linkup_comparables(session, vehicle, listing_id)
+    row = await _fresh_index_row(session, key)
+    if row is not None:
+        snapshot, ignored = row.comparables_json or [], dict(row.ignored_json or {})
+        step, refreshed_at, from_index = row.widening_step, row.refreshed_at, True
+        logger.info("[VALUATION] index HIT key=%s comparables=%d step=%s refreshed=%s (no API calls)",
+                    key, row.comp_count, step, refreshed_at.date())
+    else:
+        snapshot, ignored, step, refreshed_at = await _rebuild_index(session, key, subject, listing, vehicle)
+        from_index = False
 
-    # 3. Same cleaning for both sources, then one value
-    clean_kwargs = dict(
+    result = value_from_snapshot(
+        snapshot, ignored,
+        mileage=vehicle.mileage,
         self_item_number=item_number(listing.external_id if listing else None),
         self_url=listing.url if listing else None,
-        year=year or None,
-        mileage=vehicle.mileage,
+        factor=settings.ask_to_sale_factor,
+        max_n=settings.valuation_nearest_max,
+        extra_evidence={
+            "equivalent_key": key,
+            "spec": subject.as_dict(),
+            "widening_step": step,
+            "from_index": from_index,
+            "index_refreshed_at": refreshed_at.isoformat() if refreshed_at else None,
+        },
     )
-    ebay_used, ebay_ignored = clean_comparables(ebay_comps, **clean_kwargs)
-    linkup_used, linkup_ignored = clean_comparables(linkup_comps, **clean_kwargs)
-    result = combine_valuation(
-        ebay_used, linkup_used, _merge_ignored(ebay_ignored, linkup_ignored), settings.ask_to_sale_factor,
-    )
+    linkup_used = sum(1 for c in result["evidence"]["used"] if c.get("origin") == "linkup")
 
     logger.info(
-        "[VALUATION] listing=%s ebay=%d/%d linkup=%d/%d (used/raw) median_ask=£%d value=£%d "
+        "[VALUATION] listing=%s key=%s step=%s from_index=%s used=%d (linkup %d) median_ask=£%d value=£%d "
         "confidence=%s disagree=%s ignored=%s",
-        listing_id, len(ebay_used), len(ebay_comps), len(linkup_used), len(linkup_comps),
+        listing_id, key, step, from_index, result["comp_count"], linkup_used,
         result["evidence"]["median_asking_pence"] // 100, result["median_value_pence"] // 100,
         result["confidence"], result["disagree"], result["evidence"]["ignored"],
     )
-
-    # 4. Persist
-    try:
-        # Every roadworthy car we know the year or mileage of (not just the ones used
-        # for this valuation) — accurate data for other years, and no repeat detail calls.
-        self_num = clean_kwargs["self_item_number"]
-        to_store = {c.url: c for c in ebay_used + linkup_used}
-        for c in ebay_comps + linkup_comps:
-            if (c.year or c.mileage) and is_roadworthy_title(c.title) and not (self_num and self_num in c.url):
-                to_store.setdefault(c.url, c)
-        await _upsert_comparables(session, list(to_store.values()), vehicle)
-    except Exception:
-        logger.error("[VALUATION] comparable_listings upsert failed for listing %s", listing_id, exc_info=True)
 
     existing = (await session.execute(
         select(MarketValue).where(MarketValue.listing_id == listing_id)

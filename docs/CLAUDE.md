@@ -96,6 +96,13 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - The eBay search runs one query per phrase in `SEARCH_PHRASES` (spares-or-repair terms), 200 results each, de-duplicated by itemId
 - Listings further than `EBAY_MAX_DISTANCE_MILES` (50) are dropped before storing (`out_of_area`)
 
+## Equivalents + valuation index rules (TASK_042 W1)
+- A car's equivalent = make · model · variant · engine (0.1 L) · fuel · transmission · year (`services/equivalents.py`: `spec_of`, `equivalent_key`). A BMW 1M was once a comparable for a 120d — never match on make/model/year alone
+- A comparable must match the subject: same fuel (both known), engine ±10% (both known), same performance flag, same variant code (both known); then year ±1. Fewer than 5 → widen: year ±2 → engine ±20%. The step is stored (`widening_step`) and shown
+- Badge-borrowing trims are NOT performance: "M Sport", "S line", "ST-Line", "R-Line", "AMG Line", "RS Line", "N Line", "GT Line", Mini "Cooper SD/SE". Performance patterns are per make — a bare "S3"/"ST" means nothing without the make. Every new marker gets a false-positive test
+- `valuation_index` holds one row per equivalent with its clean comparables snapshot (mileage NOT filtered); a row fresher than `VALUATION_INDEX_DAYS` (30) values the car with zero API calls. Each car then uses the `VALUATION_NEAREST_MAX` (12) nearest-mileage comparables within ±40%
+- eBay comparable details (`fetch_comparable_details`) return year, mileage, engine, fuel, transmission and Model text; `comparable_listings.details_fetched_at` marks a car whose specifics were read, so they're fetched once. Comparables whose title already shows a different spec are not detail-fetched
+
 ## Pre-filter rules (do not bypass)
 - Pre-filter logic lives in `listing_prefilter.py` — never inline in ingestion worker
 - Three lists: CAR_PARTS (338 terms), FAULT_SIGNALS, OPPORTUNITY_SIGNALS
