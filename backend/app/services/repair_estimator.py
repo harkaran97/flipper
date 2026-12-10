@@ -53,8 +53,6 @@ from config import settings
 
 logger = logging.getLogger(__name__)
 
-# Cost ceiling: only search parts prices if listing is below £10,000
-_PRICE_CEILING_PENCE = 1_000_000
 
 _parts_pricing_service = PartsPricingService()
 
@@ -294,10 +292,11 @@ async def _price_fault(
         logger.warning("[TAXONOMY GAP] %s — no parts list and no seeded cost; unpriced", fault_type)
         return None
 
-    if listing.price_pence > _PRICE_CEILING_PENCE:
+    # Cost ceiling = the ingestion price band, so every car we store can be priced
+    if listing.price_pence > settings.max_price_pence:
         logger.info(
             "[ESTIMATOR] %s unpriced — listing above the £%d parts-search ceiling",
-            fault_type, _PRICE_CEILING_PENCE // 100,
+            fault_type, settings.max_price_pence // 100,
         )
         return None
 
