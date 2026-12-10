@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     linkup_cache_days: int = 30        # LinkUp comparables cached per model
     linkup_empty_cache_days: int = 7   # empty LinkUp answers cached for less
     comps_detail_fetch_max: int = 30   # eBay item-detail calls per valuation (year + mileage)
+    valuation_index_days: int = 30     # an equivalent's comparables are re-searched at most monthly
+    valuation_nearest_max: int = 12    # nearest-mileage comparables used from the index per car
 
     # Parts pricing service
     parts_stub: bool = True           # master override — True forces ALL adapters to stub

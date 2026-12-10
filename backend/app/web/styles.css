@@ -175,6 +175,7 @@ details[open] summary::after { transform: rotate(-135deg) translateY(-3px); }
 .comps a > span { min-width: 0; }
 .src { display: inline-block; margin: 0 8px 4px 0; padding: 2px 8px; border-radius: 100px; background: var(--grey-bg); color: var(--grey-ink); font-size: 0.76rem; font-weight: 600; vertical-align: 1px; }
 .comps a.mid { background: var(--green-bg); margin: 0 -8px; padding-left: 10px; padding-right: 10px; border-radius: 12px; border-bottom-color: transparent; }
+.comps .spec { margin-top: 2px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .mid-label { color: var(--green-ink) !important; font-weight: 600; }
 .ignored { margin: 12px 2px 0; font-size: 0.88rem; line-height: 1.4; color: var(--ink-3); }
 .warn { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: var(--amber-bg); color: var(--amber-ink); font-size: 0.94rem; line-height: 1.4; }

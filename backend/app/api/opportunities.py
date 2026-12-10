@@ -34,6 +34,7 @@ from app.models.market_value import MarketValue
 from app.models.opportunity import Opportunity
 from app.models.parts_price_cache import PartsPriceCache
 from app.models.vehicle import Vehicle
+from app.services.equivalents import spec_line
 from app.services.location_service import outward_code
 from app.services.parts_pricing import PartsPricingService
 from config import settings
@@ -453,9 +454,14 @@ def _valuation_breakdown(evidence: dict | None) -> ValuationBreakdown | None:
         return ValuationBreakdown(
             median_asking_pence=evidence.get("median_asking_pence", 0),
             factor=evidence.get("factor", 1.0),
-            used=[ComparableCar(**{k: c.get(k) for k in ComparableCar.model_fields}) for c in evidence["used"]],
+            used=[ComparableCar(**{
+                **{k: c.get(k) for k in ComparableCar.model_fields},
+                "spec_line": spec_line(c.get("variant"), c.get("engine_cc"), c.get("fuel"),
+                                       c.get("transmission"), c.get("year"), c.get("mileage")),
+            }) for c in evidence["used"]],
             ignored=evidence.get("ignored") or {},
             disagree=bool(evidence.get("disagree")),
+            widening_step=evidence.get("widening_step"),
         )
     except Exception as exc:
         logger.warning("Could not read valuation evidence: %s", exc)

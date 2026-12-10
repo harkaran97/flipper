@@ -54,6 +54,12 @@ class ComparableCar(BaseModel):
     mileage: int | None = None
     source_label: str        # "eBay", "AutoTrader", "Gumtree", … else the domain
     url: str
+    # Spec (TASK_042) — None for valuations made before it, or when the listing doesn't say
+    engine_cc: int | None = None
+    fuel: str | None = None
+    transmission: str | None = None
+    variant: str | None = None
+    spec_line: str | None = None   # "120d · 2.0 diesel · manual · 2012 · 78,000 miles"
 
 
 class ValuationBreakdown(BaseModel):
@@ -63,6 +69,7 @@ class ValuationBreakdown(BaseModel):
     used: list[ComparableCar]
     ignored: dict[str, int]  # plain-English reason → count
     disagree: bool = False   # eBay and other sites disagree by > 30%
+    widening_step: str | None = None  # "exact", "year ±2", "engine ±20%" (TASK_042)
 
 
 class OpportunityCard(BaseModel):

@@ -5,7 +5,12 @@ Turns raw comparable listings (eBay Browse results, LinkUp search results) into
 one honest market value. Every computation lives here, as pure functions: the
 external APIs only supply raw listings.
 
-Pipeline:  raw results → Comparable → clean_comparables() → combine_valuation()
+Pipeline:  raw results → Comparable → clean_with_widening() → (valuation_index snapshot)
+           → value_from_snapshot(): nearest-mileage pick → combine_valuation()
+
+TASK_042 W1: every comparable carries a spec (variant, engine, fuel, transmission,
+performance flag — services/equivalents.py) and must match the subject's spec;
+when fewer than MIN_MATCHED match, the rules widen: exact → year ±2 → engine ±20%.
 
 These are ASKING prices of cars currently for sale, not sold prices. The valuation
 converts them to an expected sale price with settings.ask_to_sale_factor.
@@ -14,6 +19,8 @@ import re
 from dataclasses import asdict, dataclass
 from statistics import median
 from urllib.parse import urlparse
+
+from app.services.equivalents import ENGINE_TOLERANCE, Spec, spec_mismatch, spec_of
 
 # Titles that mean the comparable is not a roadworthy car (whole-word, lowercased)
 NOT_ROADWORTHY = [
@@ -29,6 +36,15 @@ OUTLIER_HIGH = 2.5
 MILEAGE_TOLERANCE = 0.4
 DISAGREEMENT = 0.30
 
+# Widening (TASK_042): (step name, year tolerance, engine tolerance), applied in order
+# while fewer than MIN_MATCHED comparables match.
+MIN_MATCHED = 5
+WIDENING_STEPS = [
+    ("exact", 1, ENGINE_TOLERANCE),
+    ("year ±2", 2, ENGINE_TOLERANCE),
+    ("engine ±20%", 2, 0.20),
+]
+
 SOURCE_LABELS = {
     "ebay.co.uk": "eBay", "ebay.com": "eBay", "autotrader.co.uk": "AutoTrader",
     "gumtree.com": "Gumtree", "motors.co.uk": "Motors.co.uk", "cargurus.co.uk": "CarGurus",
@@ -38,7 +54,9 @@ SOURCE_LABELS = {
 IGNORED_LABELS = {
     "self": "was this car",
     "not_roadworthy": "spares, repair or damaged",
+    "spec": "a different engine or version",
     "mismatch": "a different year or mileage",
+    "farther": "further away in mileage",
     "outlier": "an unusual price",
     "duplicate": "listed twice",
 }
@@ -57,11 +75,39 @@ class Comparable:
     source: str            # domain, e.g. "autotrader.co.uk"
     year: int | None = None
     mileage: int | None = None
+    engine_cc: int | None = None
+    fuel: str | None = None
+    transmission: str | None = None
+    variant: str | None = None
+    performance: bool = False
+    origin: str | None = None   # "ebay" | "linkup" — which search found it
 
     def as_dict(self) -> dict:
         d = asdict(self)
         d["source_label"] = source_label(self.source)
         return d
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Comparable":
+        """From as_dict() output (or an older snapshot without spec fields)."""
+        c = cls(**{k: d[k] for k in _FIELDS if k in d})
+        c.performance = bool(c.performance)
+        return c
+
+    def spec(self) -> Spec:
+        return Spec(variant=self.variant, engine_cc=self.engine_cc, fuel=self.fuel,
+                    transmission=self.transmission, year=self.year, performance=bool(self.performance))
+
+    def apply_spec(self, spec: Spec) -> None:
+        """Fill the spec fields this comparable doesn't know yet."""
+        self.engine_cc = self.engine_cc or spec.engine_cc
+        self.fuel = self.fuel or spec.fuel
+        self.transmission = self.transmission or spec.transmission
+        self.variant = self.variant or spec.variant
+        self.performance = bool(self.performance or spec.performance)
+
+
+_FIELDS = set(Comparable.__dataclass_fields__)
 
 
 def is_roadworthy_title(title: str) -> bool:
@@ -88,11 +134,13 @@ def item_number(external_id: str | None) -> str | None:
     return parts[1] if len(parts) >= 2 else external_id
 
 
-def parse_linkup_results(results: list[dict], model: str) -> list[Comparable]:
+def parse_linkup_results(results: list[dict], model: str, make: str | None = None) -> list[Comparable]:
     """
     One Comparable per raw LinkUp search result, only when it names the model and
     carries exactly one price. Results with no price or several distinct prices
-    (list pages, finance quotes) are skipped. Year and mileage read when present.
+    (list pages, finance quotes) are skipped. Year and mileage read when present;
+    engine size, fuel, transmission, variant and performance badges are parsed from
+    the title + snippet, with `make` (the subject's) as the make.
     """
     model_l = (model or "").lower().split()[0] if model else ""
     out: list[Comparable] = []
@@ -109,6 +157,7 @@ def parse_linkup_results(results: list[dict], model: str) -> list[Comparable]:
         year_m = _YEAR_RE.search(text)
         miles = [int(m.replace(",", "")) for m in _MILEAGE_RE.findall(text)]
         miles = [m for m in miles if 0 < m < 500_000]
+        spec = spec_of({}, text, make_hint=make)
         out.append(Comparable(
             title=name[:200] or url,
             price_pence=prices.pop() * 100,
@@ -116,8 +165,19 @@ def parse_linkup_results(results: list[dict], model: str) -> list[Comparable]:
             source=domain_of(url),
             year=int(year_m.group(1)) if year_m else None,
             mileage=miles[0] if len(miles) == 1 else None,
+            engine_cc=spec.engine_cc,
+            fuel=spec.fuel,
+            transmission=spec.transmission,
+            variant=spec.variant,
+            performance=spec.performance,
+            origin="linkup",
         ))
     return out
+
+
+def _is_self(c: Comparable, self_item_number: str | None, self_url: str | None) -> bool:
+    return bool((self_url and c.url.split("?")[0] == self_url.split("?")[0]) or
+                (self_item_number and self_item_number in c.url))
 
 
 def clean_comparables(
@@ -127,23 +187,30 @@ def clean_comparables(
     self_url: str | None,
     year: int | None,
     mileage: int | None,
+    subject: Spec | None = None,
+    year_tolerance: int = 1,
+    engine_tolerance: float = ENGINE_TOLERANCE,
 ) -> tuple[list[Comparable], dict[str, int]]:
     """
     Keep only roadworthy, comparable cars. Returns (used, ignored counts by reason).
-    Order: self → not roadworthy → year/mileage mismatch → duplicate URL → price outlier.
+    Order: self → not roadworthy → different engine or version (spec_mismatch against
+    `subject`) → year/mileage mismatch → duplicate URL → price outlier.
+    `mileage=None` skips the mileage rule (the valuation index picks by mileage later).
     """
     ignored = {k: 0 for k in IGNORED_LABELS}
     kept: list[Comparable] = []
     seen: set[str] = set()
     for c in comps:
-        if (self_url and c.url.split("?")[0] == self_url.split("?")[0]) or \
-                (self_item_number and self_item_number in c.url):
+        if _is_self(c, self_item_number, self_url):
             ignored["self"] += 1
             continue
         if _NOT_ROADWORTHY_RE.search(c.title.lower()):
             ignored["not_roadworthy"] += 1
             continue
-        if year and c.year and abs(c.year - year) > 1:
+        if spec_mismatch(subject, c.spec(), engine_tolerance):
+            ignored["spec"] += 1
+            continue
+        if year and c.year and abs(c.year - year) > year_tolerance:
             ignored["mismatch"] += 1
             continue
         if mileage and c.mileage and abs(c.mileage - mileage) > MILEAGE_TOLERANCE * mileage:
@@ -163,6 +230,96 @@ def clean_comparables(
     else:
         used = []
     return used, {k: v for k, v in ignored.items() if v}
+
+
+def clean_with_widening(
+    ebay: list[Comparable],
+    linkup: list[Comparable],
+    *,
+    subject: Spec | None,
+    self_item_number: str | None,
+    self_url: str | None,
+    year: int | None,
+    mileage: int | None = None,
+) -> dict:
+    """
+    clean_comparables() on both sources, widening while fewer than MIN_MATCHED cars match:
+    exact (year ±1, engine ±10%) → year ±2 → engine ±20%. Returns
+    {"ebay", "linkup", "ignored", "step"} for the first step with enough cars, else the last.
+    """
+    result: dict = {}
+    for step, year_tol, engine_tol in WIDENING_STEPS:
+        kwargs = dict(self_item_number=self_item_number, self_url=self_url, year=year, mileage=mileage,
+                      subject=subject, year_tolerance=year_tol, engine_tolerance=engine_tol)
+        e_used, e_ign = clean_comparables(ebay, **kwargs)
+        l_used, l_ign = clean_comparables(linkup, **kwargs)
+        result = {"ebay": e_used, "linkup": l_used, "ignored": merge_ignored(e_ign, l_ign), "step": step}
+        if len({c.url.split("?")[0] for c in e_used + l_used}) >= MIN_MATCHED:
+            break
+    return result
+
+
+def merge_ignored(*dicts: dict[str, int]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    for d in dicts:
+        for k, v in d.items():
+            out[k] = out.get(k, 0) + v
+    return out
+
+
+def nearest_mileage(
+    comps: list[Comparable],
+    mileage: int | None,
+    max_n: int,
+) -> tuple[list[Comparable], dict[str, int]]:
+    """
+    The comparables closest in mileage to the subject. Mileage unknown → all of them.
+    Known: drop cars outside ±40% ("mismatch") and keep the nearest max_n (cars of
+    unknown mileage rank after those of known mileage); the rest are "farther".
+    """
+    if not mileage:
+        return list(comps), {}
+    within = [c for c in comps if not c.mileage or abs(c.mileage - mileage) <= MILEAGE_TOLERANCE * mileage]
+    ranked = sorted(within, key=lambda c: (c.mileage is None, abs((c.mileage or 0) - mileage)))
+    kept = ranked[:max_n]
+    ignored = {"mismatch": len(comps) - len(within), "farther": len(ranked) - len(kept)}
+    return kept, {k: v for k, v in ignored.items() if v}
+
+
+def value_from_snapshot(
+    snapshot: list[dict],
+    snapshot_ignored: dict[str, int],
+    *,
+    mileage: int | None,
+    self_item_number: str | None,
+    self_url: str | None,
+    factor: float,
+    max_n: int,
+    extra_evidence: dict | None = None,
+) -> dict:
+    """
+    One valuation from a valuation_index snapshot (the equivalent's clean comparables):
+    drop this car itself, pick the nearest-mileage cars, combine. Makes no API calls.
+    `snapshot_ignored` uses reason keys (IGNORED_LABELS), not plain-English labels.
+    """
+    ignored = dict(snapshot_ignored or {})
+    kept: list[Comparable] = []
+    for c in (Comparable.from_dict(d) for d in snapshot):
+        if _is_self(c, self_item_number, self_url):
+            ignored["self"] = ignored.get("self", 0) + 1
+            continue
+        kept.append(c)
+    picked, mileage_ignored = nearest_mileage(kept, mileage, max_n)
+    ignored = merge_ignored(ignored, mileage_ignored)
+    ebay = [c for c in picked if _origin(c) == "ebay"]
+    linkup = [c for c in picked if _origin(c) != "ebay"]
+    result = combine_valuation(ebay, linkup, ignored, factor)
+    result["evidence"].update(extra_evidence or {})
+    return result
+
+
+def _origin(c: Comparable) -> str:
+    return c.origin or ("ebay" if source_label(c.source) == "eBay" else "linkup")
 
 
 def _confidence(n: int) -> str:

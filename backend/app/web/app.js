@@ -317,21 +317,28 @@
     // used[] is sorted by price; mark the middle one (two for an even count)
     const mids = n % 2 ? [Math.floor(n / 2)] : [n / 2 - 1, n / 2];
     const rows = v.used.map((c, i) => {
-      const meta = [c.year, c.mileage ? `${c.mileage.toLocaleString("en-GB")} miles` : null].filter(Boolean).join(" · ");
+      // Spec line from the API, e.g. "120d · 2.0 diesel · manual · 2012 · 78,000 miles"
+      const meta = c.spec_line
+        || [c.year, c.mileage ? `${c.mileage.toLocaleString("en-GB")} miles` : null].filter(Boolean).join(" · ");
       return `<a class="comp ${mids.includes(i) ? "mid" : ""}" href="${esc(c.url)}" target="_blank" rel="noopener">
-        <span><span class="src">${esc(c.source_label)}</span>${esc(c.title)}${meta ? `<small>${esc(meta)}</small>` : ""}${mids.includes(i) ? '<small class="mid-label">middle price</small>' : ""}</span>
+        <span><span class="src">${esc(c.source_label)}</span>${esc(c.title)}${meta ? `<small class="spec">${esc(meta)}</small>` : ""}${mids.includes(i) ? '<small class="mid-label">middle price</small>' : ""}</span>
         <b>${money(c.price_pence)}</b></a>`;
     }).join("");
     const ignoredEntries = Object.entries(v.ignored || {});
     const ignoredTotal = ignoredEntries.reduce((t, [, k]) => t + k, 0);
     const ignored = ignoredTotal
       ? `<p class="ignored">We ignored ${ignoredTotal} ${plural(ignoredTotal, "other", "others")}: ${ignoredEntries.map(([why, k]) => `${k} ${why}`).join(", ")}.</p>` : "";
+    const widened = {
+      "year ±2": "Too few exact matches, so we included cars up to 2 years older or newer.",
+      "engine ±20%": "Too few exact matches, so we included cars up to 2 years apart and slightly different engine sizes.",
+    }[v.widening_step];
+    const widenedHtml = widened ? `<p class="ignored">${esc(widened)}</p>` : "";
     return `<section class="panel"><h2>What it will sell for</h2>
       <p class="big">about ${money(d.market_value_pence)}</p>
       <p>${esc(explain)}</p>
       ${v.disagree ? '<p class="warn">eBay and other sites disagree on the price of this car — treat this figure with care.</p>' : ""}
       <p>${esc(confidenceText(d))}</p>
-      <details><summary>See the ${n} ${plural(n, "car", "cars")}</summary><div class="list comps">${rows}</div>${ignored}</details>
+      <details><summary>See the ${n} ${plural(n, "car", "cars")}</summary><div class="list comps">${rows}</div>${widenedHtml}${ignored}</details>
     </section>`;
   }
 

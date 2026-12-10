@@ -172,29 +172,75 @@ class EbayStubAdapter(BaseListingsAdapter, BaseSoldAdapter, BasePartsAdapter):
             ),
         ]
 
+    # A performance version of each stub make, offered as a comparable: the spec
+    # matching (TASK_042) must exclude it for the ordinary subject car.
+    STUB_PERFORMANCE_COMPS: dict[str, dict] = {
+        "bmw": {"title": "BMW 1M Coupe", "model": "1 Series", "engine_cc": 2979,
+                "fuel_type": "Petrol", "transmission": "Manual", "price": 1950000},
+        "ford": {"title": "Ford Focus ST-3", "model": "Focus", "engine_cc": 2261,
+                 "fuel_type": "Petrol", "transmission": "Manual", "price": 1150000},
+        "volkswagen": {"title": "Volkswagen Golf GTI", "model": "Golf", "engine_cc": 1984,
+                       "fuel_type": "Petrol", "transmission": "Manual", "price": 1300000},
+    }
+
+    # Item specifics of the comparables returned by search_sold, keyed by item id.
+    # Class-level: the valuator builds a new adapter for searching and for details.
+    _comp_details: dict[str, dict] = {}
+
     async def search_sold(self, make: str, model: str, year: int) -> list[SoldListing]:
-        # Comparable cars for sale (asking prices). Five clean ones plus four that
-        # the cleaning must drop: the Focus stub listing itself, two spares titles
-        # and a price outlier.
-        def comp(title: str, price: int, ref: str) -> SoldListing:
+        # Comparable cars for sale (asking prices). Five clean ones plus ones the
+        # cleaning must drop: the Focus stub listing itself, two spares titles, a
+        # price outlier, a bigger engine and a performance version of the car.
+        slug = f"{make}_{model}".lower().replace(" ", "_")
+        base = next((v for v in self.STUB_VEHICLE_DATA.values()
+                     if v["make"].lower() == (make or "").lower() and v["model"].lower() == (model or "").lower()),
+                    {})
+
+        def comp(title: str, price: int, n: int, **spec) -> SoldListing:
+            ref = f"comp_stub_{slug}_{n:03d}"
+            self._comp_details[ref] = {
+                "year": 2015 + (n % 4), "mileage": 55000 + (n % 5) * 5000, "make": make,
+                "model": spec.get("model", model), "engine_cc": spec.get("engine_cc", base.get("engine_cc")),
+                "fuel_type": spec.get("fuel_type", base.get("fuel_type")),
+                "transmission": spec.get("transmission", base.get("transmission")), "title": title,
+            }
             return SoldListing(title=title, sold_price_pence=price, year=0, make=make,
                                model=model, url=f"https://www.ebay.co.uk/itm/{ref}", item_id=ref)
-        return [
-            comp(f"{year} {make} {model} full service history", 360000, "comp_stub_001"),
-            comp(f"{year} {make} {model} 12 months MOT", 380000, "comp_stub_002"),
-            comp(f"{make} {model} {year} low miles", 395000, "comp_stub_003"),
-            comp(f"{year} {make} {model} one owner", 410000, "comp_stub_004"),
-            comp(f"{year} {make} {model} px welcome", 370000, "comp_stub_005"),
-            comp(f"{make} {model} {year} spares or repair", 150000, "comp_stub_006"),
-            comp(f"{make} {model} non runner", 120000, "comp_stub_007"),
-            comp(f"{year} {make} {model} cherished plate", 1450000, "comp_stub_008"),
-            comp("2018 Ford Focus 1.0 EcoBoost Titanium", 390000, "ebay_stub_002"),
+        comps = [
+            comp(f"{year} {make} {model} full service history", 360000, 1),
+            comp(f"{year} {make} {model} 12 months MOT", 380000, 2),
+            comp(f"{make} {model} {year} low miles", 395000, 3),
+            comp(f"{year} {make} {model} one owner", 410000, 4),
+            comp(f"{year} {make} {model} px welcome", 370000, 5),
+            comp(f"{make} {model} {year} spares or repair", 150000, 6),
+            comp(f"{make} {model} non runner", 120000, 7),
+            comp(f"{year} {make} {model} cherished plate", 1450000, 8),
         ]
+        if base.get("engine_cc"):
+            comps.append(comp(f"{year} {make} {model} bigger engine", 450000, 10,
+                              engine_cc=int(base["engine_cc"] * 1.6)))
+        perf = self.STUB_PERFORMANCE_COMPS.get((make or "").lower())
+        if perf:
+            comps.append(comp(f"{year} {perf['title']}", perf["price"], 9, model=perf["model"],
+                              engine_cc=perf["engine_cc"], fuel_type=perf["fuel_type"],
+                              transmission=perf["transmission"]))
+        comps.append(SoldListing(title="2018 Ford Focus 1.0 EcoBoost Titanium", sold_price_pence=390000, year=0,
+                                 make=make, model=model, url="https://www.ebay.co.uk/itm/ebay_stub_002",
+                                 item_id="ebay_stub_002"))
+        return comps
+
+    async def fetch_comparable_details(self, item_id: str) -> dict | None:
+        """Stub item specifics: comp_stub_…_00N → year 2015–2018, mileage 55–75k, spec as searched."""
+        if item_id in self._comp_details:
+            return dict(self._comp_details[item_id])
+        n = int(item_id[-1]) if item_id[-1:].isdigit() else 0
+        return {"year": 2015 + (n % 4), "mileage": 55000 + (n % 5) * 5000, "make": None, "model": None,
+                "engine_cc": None, "fuel_type": None, "transmission": None, "title": ""}
 
     async def fetch_vehicle_details(self, item_id: str) -> tuple[int | None, int | None]:
-        """Stub item specifics: comp_stub_00N → year 2015–2018, mileage 55–75k."""
-        n = int(item_id[-1]) if item_id[-1:].isdigit() else 0
-        return 2015 + (n % 4), 55000 + (n % 5) * 5000
+        """(year, mileage) — see fetch_comparable_details."""
+        d = await self.fetch_comparable_details(item_id)
+        return d["year"], d["mileage"]
 
     async def search_parts(self, part_name: str, vehicle: str) -> list[PartListing]:
         return [
