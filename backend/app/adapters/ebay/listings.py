@@ -36,6 +36,20 @@ SEARCH_PHRASES = [
     "gearbox fault",
     "needs work",
     "starts and drives but",
+    # Known, fixable faults that sellers don't label "spares or repair" (TASK_042 W4)
+    "non starter",
+    "mot failure",
+    "failed mot",
+    "no mot",
+    "needs clutch",
+    "needs gearbox",
+    "head gasket",
+    "drives but",
+    "minor fault",
+    "warning light",
+    "project",
+    "needs tlc",
+    "repairable",
 ]
 
 # Normalise VW → Volkswagen for consistency

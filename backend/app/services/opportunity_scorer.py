@@ -336,6 +336,8 @@ async def score_opportunity(
         fault_count=inputs["fault_count"],
     )
     if opportunity_class == OpportunityClass.EXCLUDE:
+        # Record why on the listing, for the per-poll coverage line
+        listing.skip_reason = f"excluded:{exclude_reason}"[:50]
         logger.info(
             "[SCORER] Excluding listing %s — reason=%s (year=%s faults=%d comps=%d "
             "confidence=%s value=%dp price=%dp)",
