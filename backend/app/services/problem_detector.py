@@ -2,12 +2,12 @@
 problem_detector.py
 
 Orchestrates problem detection for a listing.
-Cache-first: checks cars_common_problems before calling AI.
-Calls ai_service for novel faults.
-Calls search_service (LinkUp) only for confirmed novel fault+car combos.
+Checks cars_common_problems for known faults, calls ai_service (one Haiku call),
+then maps every AI fault onto the canonical taxonomy (services/fault_taxonomy.py).
+A fault outside the taxonomy is stored as "other:<name>" and logged — it is
+never given an invented cost (TASK_042 W2).
 """
 import logging
-import re
 import uuid
 from datetime import datetime, timezone
 
@@ -19,25 +19,16 @@ from app.events.types import Event, EventType
 from app.models.car import Car
 from app.models.cars_common_problems import CarsCommonProblem
 from app.models.common_problem import CommonProblem
-from app.models.enums import CommonProblemSource, FaultSource, WriteOffCategory
+from app.models.enums import FaultSource, WriteOffCategory
 from app.models.exterior_condition import ExteriorCondition
 from app.models.fault import DetectedFault
 from app.models.listing import Listing
 from app.models.listing_fault_outcome import ListingFaultOutcome
 from app.models.vehicle import Vehicle
 from app.services.ai_service import detect_problems_ai
+from app.services.fault_taxonomy import OTHER_PREFIX, canonicalise_faults
 
 logger = logging.getLogger(__name__)
-
-def normalise_fault_type(fault_type: str) -> str:
-    """Normalise fault_type to consistent snake_case for DB storage."""
-    if not fault_type:
-        return "unknown_fault"
-    normalised = fault_type.lower().strip()
-    normalised = re.sub(r'[\s\-]+', '_', normalised)
-    normalised = re.sub(r'[^a-z0-9_]', '', normalised)
-    return normalised[:100]
-
 
 WRITEOFF_KEYWORDS = {
     WriteOffCategory.CAT_A: ["cat a", "category a", "cat-a"],
@@ -105,82 +96,6 @@ async def get_known_problems_for_car(
     return list(result.scalars().all())
 
 
-async def enrich_novel_fault(
-    session: AsyncSession,
-    make: str,
-    model: str,
-    year: int,
-    fault_type: str,
-) -> dict:
-    """
-    Called when AI detects a fault not in cars_common_problems.
-    Stores result in cars_common_problems for future reuse.
-    Returns repair cost range dict with hardcoded defaults.
-    """
-    # Default cost range — will be refined by TASK_004
-    repair_min_pence = 30000  # £300 minimum
-    repair_max_pence = 80000  # £800 maximum
-
-    # Find or create the common problem entry
-    result = await session.execute(
-        select(CommonProblem).where(CommonProblem.fault_type == fault_type)
-    )
-    problem = result.scalar_one_or_none()
-    if problem is None:
-        problem = CommonProblem(
-            fault_type=fault_type,
-            severity="medium",
-            description=f"AI-detected fault: {fault_type}",
-        )
-        session.add(problem)
-        await session.flush()
-
-    # Find or create the car entry (year band: -2/+2 around detected year)
-    year_from = year - 2
-    year_to = year + 2
-    result = await session.execute(
-        select(Car).where(
-            Car.make == make,
-            Car.model == model,
-            Car.year_from == year_from,
-            Car.year_to == year_to,
-        )
-    )
-    car = result.scalar_one_or_none()
-    if car is None:
-        car = Car(
-            make=make,
-            model=model,
-            year_from=year_from,
-            year_to=year_to,
-        )
-        session.add(car)
-        await session.flush()
-
-    # Create the car/problem pairing
-    result = await session.execute(
-        select(CarsCommonProblem).where(
-            CarsCommonProblem.car_id == car.id,
-            CarsCommonProblem.problem_id == problem.id,
-        )
-    )
-    existing = result.scalar_one_or_none()
-    if existing is None:
-        session.add(CarsCommonProblem(
-            car_id=car.id,
-            problem_id=problem.id,
-            repair_parts_min_pence=repair_min_pence,
-            repair_parts_max_pence=repair_max_pence,
-            source=CommonProblemSource.SYSTEM_OBSERVED.value,
-        ))
-        await session.flush()
-
-    return {
-        "repair_min_pence": repair_min_pence,
-        "repair_max_pence": repair_max_pence,
-    }
-
-
 async def detect_problems(
     session: AsyncSession,
     listing_id: uuid.UUID,
@@ -192,9 +107,7 @@ async def detect_problems(
     2. Check write-off keywords first (fast, no AI)
     3. Check cars_common_problems for known faults (no AI needed for known combos)
     4. Run AI detection for novel fault identification and condition assessment
-    5. For novel fault+car combos not in cars_common_problems:
-       - trigger LinkUp search (via search_service)
-       - update cars_common_problems with new intelligence
+    5. Map AI fault names onto the canonical taxonomy; log "other:" gaps
     6. Store results in detected_faults + exterior_condition
     7. Emit PROBLEMS_DETECTED
 
@@ -357,8 +270,9 @@ async def detect_problems(
     # 5. Process AI results — store detected faults
     logger.info("[DETECTOR] Step 5: Saving detected faults to DB")
     detected_fault_ids = []
-    for i, fault in enumerate(ai_result.get("mechanical_faults", [])):
-        fault_type = normalise_fault_type(fault.get("fault_type", "unknown"))
+    canonical_faults = canonicalise_faults(ai_result.get("mechanical_faults", []))
+    for i, fault in enumerate(canonical_faults):
+        fault_type = fault["fault_type"]
         severity = fault.get("severity", "medium")
         confidence = fault.get("confidence", 0.5)
 
@@ -371,7 +285,7 @@ async def detect_problems(
         logger.info(
             "[DETECTOR] Step 5: Saving fault %d/%d — type=%r severity=%s confidence=%.2f source=%s",
             i + 1,
-            len(ai_result.get("mechanical_faults", [])),
+            len(canonical_faults),
             fault_type,
             severity,
             confidence,
@@ -392,21 +306,11 @@ async def detect_problems(
         detected_fault_ids.append(str(detected.id))
         logger.info("[DETECTOR] Step 5 OK: Fault saved with id=%s", detected.id)
 
-        # 5b. For novel faults not in cars_common_problems, enrich via LinkUp
-        if fault_type not in known_fault_types and make != "Unknown":
-            logger.info(
-                "[DETECTOR] Step 5b: Novel fault %r not in known set — triggering fault enrichment",
-                fault_type,
+        if fault_type.startswith(OTHER_PREFIX):
+            logger.warning(
+                "[TAXONOMY GAP] %s — listing %s (%s %s %d), evidence=%r",
+                fault_type, listing_id, make, model, year, fault.get("evidence"),
             )
-            try:
-                await enrich_novel_fault(session, make, model, year, fault_type)
-                logger.info("[DETECTOR] Step 5b OK: fault enrichment complete for %r", fault_type)
-            except Exception as exc:
-                logger.warning(
-                    "[DETECTOR] Step 5b WARN: fault enrichment failed for %r — %s",
-                    fault_type,
-                    exc,
-                )
 
     logger.info(
         "[DETECTOR] Step 5 OK: %d fault(s) saved — ids=%s",
@@ -421,8 +325,8 @@ async def detect_problems(
         logger.info("[DETECTOR] Step 5c: Stored %d recent_work item(s) on listing", len(recent_work))
     # 5c. Record outcomes for Bayesian training dataset
     ai_overall_confidence = ai_result.get("overall_confidence")
-    for fault in ai_result.get("mechanical_faults", []):
-        fault_type = normalise_fault_type(fault.get("fault_type", "unknown"))
+    for fault in canonical_faults:
+        fault_type = fault["fault_type"]
         try:
             outcome = ListingFaultOutcome(
                 listing_id=listing_id,

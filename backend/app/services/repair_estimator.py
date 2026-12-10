@@ -11,11 +11,17 @@ Logic:
    b. On miss: look up fault_parts, call PartsPricingService
       (cache-first, multi-source, TTL 24h), write result to fault_cache
    c. Use cheapest_pence for repair_cost_min, median for repair_cost_max
+   d. non_start_unknown: expected cost of its likely causes
+      (fault_taxonomy.expected_non_start_cost), explanation states the basis
 3. Look up labour_days from cars_common_problems (override)
    or common_problems (default)
 4. Sum total man days
 5. Store RepairEstimate
 6. Emit REPAIR_ESTIMATED
+
+No invented costs (TASK_042 W2): a fault outside the canonical taxonomy, or one
+with no parts list, no seeded cost and no parts price, is unpriced
+(unpriced_fault_types → has_unpriced_faults) and logged — never a placeholder.
 """
 import logging
 import uuid
@@ -24,6 +30,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.seed_data import NON_START_PRIORS
 from app.events.bus import EventBus
 from app.events.types import Event, EventType
 from app.models.car import Car
@@ -33,7 +40,14 @@ from app.models.fault import DetectedFault, FaultCache
 from app.models.fault_part import FaultPart
 from app.models.listing import Listing
 from app.models.repair_estimate import RepairEstimate
+from app.models.enums import CommonProblemSource
 from app.models.vehicle import Vehicle
+from app.services.fault_taxonomy import (
+    CANONICAL_FAULT_TYPES,
+    NON_START_UNKNOWN,
+    NonStartEstimate,
+    expected_non_start_cost,
+)
 from app.services.parts_pricing import PartsPricingService
 from config import settings
 
@@ -157,90 +171,44 @@ async def estimate_repairs(
     for fault in faults:
         fault_type = fault.issue
 
-        # Check fault_cache before calling PartsPricingService
-        fc_key = _fault_cache_key(vehicle.make, vehicle.model, vehicle.year, fault_type)
-        cache_entry = await _read_fault_cache(session, fc_key)
+        if fault_type not in CANONICAL_FAULT_TYPES:
+            logger.warning(
+                "[TAXONOMY GAP] %s — not a canonical fault type; unpriced (listing %s)",
+                fault_type, listing_id,
+            )
+            unpriced_fault_types.append(fault_type)
+            continue
 
-        if cache_entry is not None:
+        if fault_type == NON_START_UNKNOWN:
+            estimate_ns = await _estimate_non_start(session, vehicle, listing, car_id)
+            if estimate_ns is None:
+                unpriced_fault_types.append(fault_type)
+                continue
+            total_parts_min += estimate_ns.parts_min_pence
+            total_parts_max += estimate_ns.parts_max_pence
+            total_man_days += estimate_ns.man_days
+            fault.explanation = estimate_ns.explanation
             logger.info(
-                "[ESTIMATOR] fault_cache HIT for key=%r — min=%dp max=%dp",
-                fc_key, cache_entry.repair_min_pence, cache_entry.repair_max_pence,
+                "[ESTIMATOR] non_start_unknown expected cost: £%d–£%d, %.2f days",
+                estimate_ns.parts_min_pence // 100, estimate_ns.parts_max_pence // 100,
+                estimate_ns.man_days,
             )
-            total_parts_min += cache_entry.repair_min_pence
-            total_parts_max += cache_entry.repair_max_pence
+            continue
+
+        cost = await _price_fault(session, fault_type, vehicle, listing)
+        if cost is None:
+            unpriced_fault_types.append(fault_type)
         else:
-            logger.info("[ESTIMATOR] fault_cache MISS for key=%r — querying parts pricing", fc_key)
+            total_parts_min += cost[0]
+            total_parts_max += cost[1]
 
-            # Get parts list for this fault
-            result = await session.execute(
-                select(FaultPart).where(FaultPart.fault_type == fault_type)
-            )
-            parts = result.scalars().all()
-
-            if not parts:
-                # No parts defined for this fault type — check cars_common_problems
-                # for a pre-seeded aggregate cost range before marking unpriced
-                seeded_cost = await _get_seeded_cost(session, fault_type, vehicle)
-                if seeded_cost:
-                    total_parts_min += seeded_cost["min_pence"]
-                    total_parts_max += seeded_cost["max_pence"]
-                    logger.info(
-                        "[ESTIMATOR] Using seeded cost for fault '%s': £%d–£%d",
-                        fault_type,
-                        seeded_cost["min_pence"] // 100,
-                        seeded_cost["max_pence"] // 100,
-                    )
-                else:
-                    logger.info(
-                        "No parts defined for fault '%s' — marking as unpriced", fault_type
-                    )
-                    unpriced_fault_types.append(fault_type)
-            elif listing.price_pence <= _PRICE_CEILING_PENCE:
-                # Search prices for each part via the multi-source service
-                fault_cheapest_sum = 0
-                fault_median_sum = 0
-
-                for part in parts:
-                    try:
-                        pricing = await _parts_pricing_service.get_prices(
-                            part_name=part.part_name,
-                            make=vehicle.make,
-                            model=vehicle.model,
-                            year=vehicle.year,
-                            postcode=settings.user_postcode,
-                            session=session,
-                        )
-                        if pricing.results:
-                            cheapest = pricing.cheapest_pence or 0
-                            median = _parts_pricing_service.compute_median_total_pence(pricing) or cheapest
-                            fault_cheapest_sum += cheapest
-                            fault_median_sum += median
-                            logger.debug(
-                                "Part '%s': cheapest=%dp, median=%dp",
-                                part.part_name, cheapest, median,
-                            )
-                    except Exception:
-                        logger.warning(
-                            "Parts pricing failed for '%s' — skipping", part.part_name, exc_info=True
-                        )
-
-                total_parts_min += fault_cheapest_sum
-                total_parts_max += fault_median_sum
-
-                # Write result to fault_cache for future reuse
-                if fault_cheapest_sum > 0 or fault_median_sum > 0:
-                    try:
-                        await _write_fault_cache(
-                            session, fc_key, fault_cheapest_sum, fault_median_sum
-                        )
-                    except Exception:
-                        logger.warning(
-                            "[ESTIMATOR] Could not write fault_cache for key=%r", fc_key, exc_info=True
-                        )
-
-        # Add labour days
         labour = await get_labour_days(session, fault_type, car_id)
-        total_man_days += labour
+        if labour is None:
+            logger.warning("[TAXONOMY GAP] %s — no labour days seeded", fault_type)
+            if fault_type not in unpriced_fault_types:
+                unpriced_fault_types.append(fault_type)
+        else:
+            total_man_days += labour
 
     has_unpriced = len(unpriced_fault_types) > 0
 
@@ -288,16 +256,115 @@ async def estimate_repairs(
     ))
 
 
+async def _price_fault(
+    session: AsyncSession,
+    fault_type: str,
+    vehicle: Vehicle,
+    listing: Listing,
+) -> tuple[int, int] | None:
+    """
+    (min, max) parts cost in pence for one canonical fault on this vehicle:
+    fault_cache → fault_parts priced via PartsPricingService → pre-seeded
+    cars_common_problems range. None (unpriced, logged) when none of these
+    gives a price — never a placeholder.
+    """
+    fc_key = _fault_cache_key(vehicle.make, vehicle.model, vehicle.year, fault_type)
+    cache_entry = await _read_fault_cache(session, fc_key)
+    if cache_entry is not None:
+        logger.info(
+            "[ESTIMATOR] fault_cache HIT for key=%r — min=%dp max=%dp",
+            fc_key, cache_entry.repair_min_pence, cache_entry.repair_max_pence,
+        )
+        return cache_entry.repair_min_pence, cache_entry.repair_max_pence
+
+    logger.info("[ESTIMATOR] fault_cache MISS for key=%r — querying parts pricing", fc_key)
+    result = await session.execute(
+        select(FaultPart).where(FaultPart.fault_type == fault_type)
+    )
+    parts = result.scalars().all()
+
+    if not parts:
+        seeded_cost = await _get_seeded_cost(session, fault_type, vehicle)
+        if seeded_cost:
+            logger.info(
+                "[ESTIMATOR] Using seeded cost for fault '%s': £%d–£%d",
+                fault_type, seeded_cost["min_pence"] // 100, seeded_cost["max_pence"] // 100,
+            )
+            return seeded_cost["min_pence"], seeded_cost["max_pence"]
+        logger.warning("[TAXONOMY GAP] %s — no parts list and no seeded cost; unpriced", fault_type)
+        return None
+
+    if listing.price_pence > _PRICE_CEILING_PENCE:
+        logger.info(
+            "[ESTIMATOR] %s unpriced — listing above the £%d parts-search ceiling",
+            fault_type, _PRICE_CEILING_PENCE // 100,
+        )
+        return None
+
+    fault_cheapest_sum = 0
+    fault_median_sum = 0
+    for part in parts:
+        try:
+            pricing = await _parts_pricing_service.get_prices(
+                part_name=part.part_name,
+                make=vehicle.make,
+                model=vehicle.model,
+                year=vehicle.year,
+                postcode=settings.user_postcode,
+                session=session,
+            )
+            if pricing.results:
+                cheapest = pricing.cheapest_pence or 0
+                median = _parts_pricing_service.compute_median_total_pence(pricing) or cheapest
+                fault_cheapest_sum += cheapest
+                fault_median_sum += median
+                logger.debug(
+                    "Part '%s': cheapest=%dp, median=%dp",
+                    part.part_name, cheapest, median,
+                )
+        except Exception:
+            logger.warning(
+                "Parts pricing failed for '%s' — skipping", part.part_name, exc_info=True
+            )
+
+    if fault_cheapest_sum <= 0 and fault_median_sum <= 0:
+        logger.warning("[ESTIMATOR] %s unpriced — no parts prices found", fault_type)
+        return None
+
+    try:
+        await _write_fault_cache(session, fc_key, fault_cheapest_sum, fault_median_sum)
+    except Exception:
+        logger.warning(
+            "[ESTIMATOR] Could not write fault_cache for key=%r", fc_key, exc_info=True
+        )
+    return fault_cheapest_sum, fault_median_sum
+
+
+async def _estimate_non_start(
+    session: AsyncSession,
+    vehicle: Vehicle,
+    listing: Listing,
+    car_id: uuid.UUID | None,
+) -> NonStartEstimate | None:
+    """Prices each likely cause of a non-start, then takes the expected cost."""
+    cause_costs: dict[str, tuple[int, int] | None] = {}
+    labour_days: dict[str, float | None] = {}
+    for cause in NON_START_PRIORS:
+        cause_costs[cause] = await _price_fault(session, cause, vehicle, listing)
+        labour_days[cause] = await get_labour_days(session, cause, car_id)
+    return expected_non_start_cost(cause_costs, labour_days=labour_days)
+
+
 async def get_labour_days(
     session: AsyncSession,
     fault_type: str,
     car_id: uuid.UUID | None,
-) -> float:
+) -> float | None:
     """
     Returns labour_days for this fault:
     1. Check cars_common_problems.labour_days_override for this car
     2. Fall back to common_problems.labour_days_default
-    3. Fall back to 1.0 if neither found
+    3. None if neither found — the caller treats the fault as unpriced
     """
     if car_id is not None:
         result = await session.execute(
@@ -309,7 +376,7 @@ async def get_labour_days(
                 CommonProblem.fault_type == fault_type,
             )
         )
-        ccp = result.scalar_one_or_none()
+        ccp = result.scalars().first()
         if ccp is not None and ccp.labour_days_override is not None:
             return ccp.labour_days_override
 
@@ -321,7 +388,7 @@ async def get_labour_days(
     if problem is not None:
         return problem.labour_days_default
 
-    return 1.0
+    return None
 
 
 async def _resolve_car_id(
@@ -352,7 +419,8 @@ async def _get_seeded_cost(
     """
     Returns pre-seeded repair cost range from cars_common_problems
     for this fault+vehicle combination.
-    Returns None if no seeded data exists.
+    Returns None if no seeded data exists. Rows with source system_observed
+    are ignored: they were written by the retired £300–£800 placeholder.
     """
     result = await session.execute(
         select(CarsCommonProblem)
@@ -364,9 +432,10 @@ async def _get_seeded_cost(
             Car.year_from <= vehicle.year,
             Car.year_to >= vehicle.year,
             CommonProblem.fault_type == fault_type,
+            CarsCommonProblem.source != CommonProblemSource.SYSTEM_OBSERVED.value,
         )
     )
-    ccp = result.scalar_one_or_none()
+    ccp = result.scalars().first()
     if ccp is None:
         return None
     return {
