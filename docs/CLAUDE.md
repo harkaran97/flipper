@@ -140,6 +140,7 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - Migrations run in `backend/start.sh` (the Railway startCommand) before uvicorn, bounded by a 90s timeout and Postgres `lock_timeout=15s` / `statement_timeout=60s`; every step logs a `[BOOT]` line — a failed deploy must say where it stopped
 - All prices in pence (integers) — never floats, never pounds
 - Railway injects `PORT` (currently 8080) and the app listens on it. The public domain's target port (Settings → Networking) must match, or every request returns 502 "Application failed to respond" while the internal health check still passes. Was 8000 until Dec 2026.
+- After deploying a change to fault taxonomy, repair pricing, valuation or scoring rules, call `POST /api/v1/reprice-feed` (`?all=true` for every processed listing with faults): it canonicalises stored fault names and re-runs estimation → valuation → scoring with no AI calls, keeping each opportunity's id, saved flags and created_at. Without it, cars already in the feed keep their old numbers. Shares the 5-minute cooldown with /trigger-poll; check the `[REPRICE]` log lines
 - Never run `alembic stamp` against production: it records a revision without running it (Dec 2026: 015 was stamped and its columns had to be added by hand)
 
 ## Updating this file

@@ -13,6 +13,7 @@ from app.api.opportunities import router as opportunities_router
 from app.api.refresh import router as refresh_router
 from app.api.reset_pipeline import router as reset_pipeline_router
 from app.api.rescore_all import router as rescore_all_router
+from app.api.reprice_feed import router as reprice_feed_router
 from app.api.status import router as status_router
 from app.api.trigger_poll import router as trigger_poll_router
 from app.core.logging import setup_logging
@@ -27,6 +28,7 @@ app.include_router(device_tokens_router, prefix="/api/v1")
 app.include_router(reset_pipeline_router, prefix="/api/v1")
 app.include_router(trigger_poll_router, prefix="/api/v1")
 app.include_router(rescore_all_router, prefix="/api/v1")
+app.include_router(reprice_feed_router, prefix="/api/v1")
 app.include_router(ebay_compliance_router, prefix="/api/v1")
 app.include_router(status_router, prefix="/api/v1")
 

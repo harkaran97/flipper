@@ -409,7 +409,7 @@ Take: median of bottom 5 results
 | 40 | Correct and complete data: parts listings, inferred year, scorer guards, price band, display fields (photos, town, distance, fix cost) | ✅ |
 | 41 | Mobile web app served by the backend at `/app/` (replaces the iOS app; add to home screen) | ✅ |
 | 42 | Honest valuations (clean asking-price comparables from eBay + LinkUp, shown in the app) and a targeted spares-or-repair search within 50 miles | ✅ |
-| 43 | Core engine (TASK_042). W1: spec equivalents (no 1M vs 120d) + monthly `valuation_index` (migration 017), widening steps, spec line in the app. W2: canonical fault taxonomy, 37 seeded faults, no invented costs, expected-cost non-runners. W3: eBay parts `compatibility_filter` fix + fallback. W4: known-fault search phrases, `[COVERAGE]` line, unpriced repairs hidden | ✅ |
+| 43 | Core engine (TASK_042). W1: spec equivalents (no 1M vs 120d) + monthly `valuation_index` (migration 017), widening steps, spec line in the app. W2: canonical fault taxonomy, 37 seeded faults, no invented costs, expected-cost non-runners. W3: eBay parts `compatibility_filter` fix + fallback. W4: known-fault search phrases, `[COVERAGE]` line, unpriced repairs hidden. `POST /api/v1/reprice-feed` re-prices the live feed under the new rules without AI | ✅ |
 
 ---
 
