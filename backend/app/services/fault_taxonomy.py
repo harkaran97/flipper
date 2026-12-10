@@ -149,8 +149,10 @@ def canonicalise_fault_type(raw: str, evidence: str = "", explanation: str = "")
 
     1. Already canonical → unchanged.
     2. Known alias → canonical.
-    3. Engine-replacement language in name/evidence → engine_failure.
+    3. Engine-replacement language in the name → engine_failure.
     4. A keyword in the name → that canonical type.
+    4b. Engine-replacement language in the evidence → engine_failure
+        (after the name, so "recon engine fitted 20k ago, clutch slipping" stays a clutch).
     5. Non-runner / won't-start language, cause unknown → non_start_unknown.
     6. Anything else → "other:<snake_case_name>" (a taxonomy gap, unpriced).
     """
@@ -168,11 +170,13 @@ def canonicalise_fault_type(raw: str, evidence: str = "", explanation: str = "")
     text = re.sub(r"[^a-z0-9 ]", " ", f"{name_text} {evidence or ''} {explanation or ''}".lower())
     text = re.sub(r"\s+", " ", text)
 
-    if _ENGINE_REPLACEMENT.search(text):
+    if _ENGINE_REPLACEMENT.search(name_text):
         return ENGINE_FAILURE
     for pattern, fault_type in _NAME_KEYWORDS:
         if pattern.search(name_text):
             return fault_type
+    if _ENGINE_REPLACEMENT.search(text):
+        return ENGINE_FAILURE
     if _NON_START.search(text):
         return NON_START_UNKNOWN
     return f"{OTHER_PREFIX}{name}"

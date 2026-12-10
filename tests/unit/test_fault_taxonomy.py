@@ -265,7 +265,13 @@ def test_priced_case_is_strong():
     assert classify_opportunity_with_reason(**_case())[0] == OpportunityClass.STRONG
 
 
-def test_unpriced_fault_blocks_strong():
-    cls, _ = classify_opportunity_with_reason(**_case(has_unpriced_faults=True))
-    assert cls != OpportunityClass.STRONG
-    assert cls == OpportunityClass.SPECULATIVE
+def test_unpriced_fault_is_excluded():
+    cls, reason = classify_opportunity_with_reason(**_case(has_unpriced_faults=True))
+    assert cls == OpportunityClass.EXCLUDE
+    assert reason == "unpriced_repair"
+
+
+def test_evidence_mentioning_old_engine_swap_keeps_the_named_fault():
+    from app.services.fault_taxonomy import canonicalise_fault_type
+    got = canonicalise_fault_type("clutch_slip", evidence="Recon engine fitted 20k ago, clutch now slipping")
+    assert got != "engine_failure"

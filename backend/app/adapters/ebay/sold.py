@@ -75,7 +75,7 @@ class EbaySoldAdapter(BaseSoldAdapter):
                 year_m = _YEAR_RE.search(title)
                 listings.append(SoldListing(
                     title=title,
-                    sold_price_pence=int(float(price_value) * 100),
+                    sold_price_pence=round(float(price_value) * 100),
                     year=int(year_m.group(1)) if year_m else 0,
                     make=make,
                     model=model,

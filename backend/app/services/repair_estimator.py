@@ -302,7 +302,9 @@ async def _price_fault(
 
     fault_cheapest_sum = 0
     fault_median_sum = 0
+    missing_main_parts: list[str] = []
     for part in parts:
+        priced = False
         try:
             pricing = await _parts_pricing_service.get_prices(
                 part_name=part.part_name,
@@ -317,6 +319,7 @@ async def _price_fault(
                 median = _parts_pricing_service.compute_median_total_pence(pricing) or cheapest
                 fault_cheapest_sum += cheapest
                 fault_median_sum += median
+                priced = cheapest > 0 or median > 0
                 logger.debug(
                     "Part '%s': cheapest=%dp, median=%dp",
                     part.part_name, cheapest, median,
@@ -325,6 +328,15 @@ async def _price_fault(
             logger.warning(
                 "Parts pricing failed for '%s' — skipping", part.part_name, exc_info=True
             )
+        if not priced and not part.is_consumable:
+            missing_main_parts.append(part.part_name)
+
+    # Pricing only the oil and filters of an engine job would invent a cheap repair
+    if missing_main_parts:
+        logger.warning(
+            "[ESTIMATOR] %s unpriced — no price for %s", fault_type, ", ".join(missing_main_parts)
+        )
+        return None
 
     if fault_cheapest_sum <= 0 and fault_median_sum <= 0:
         logger.warning("[ESTIMATOR] %s unpriced — no parts prices found", fault_type)

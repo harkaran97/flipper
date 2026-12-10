@@ -174,48 +174,46 @@ class EbayPartsAdapter(BasePartsSupplierAdapter):
         normalised = re.sub(r"[^a-z0-9 ]", "", part_name.lower().strip())
 
         try:
-            for result in results:
-                existing = await session.execute(
-                    select(PartsPriceObservation).where(
-                        PartsPriceObservation.part_name_normalised == normalised,
-                        PartsPriceObservation.make == make,
-                        PartsPriceObservation.model == model,
-                        PartsPriceObservation.year == year,
-                        PartsPriceObservation.supplier == result.supplier,
-                        PartsPriceObservation.condition == result.condition,
-                        PartsPriceObservation.observed_date == today,
+            # Savepoint: a failed write must not roll back the estimator's session
+            async with session.begin_nested():
+                for result in results:
+                    existing = await session.execute(
+                        select(PartsPriceObservation).where(
+                            PartsPriceObservation.part_name_normalised == normalised,
+                            PartsPriceObservation.make == make,
+                            PartsPriceObservation.model == model,
+                            PartsPriceObservation.year == year,
+                            PartsPriceObservation.supplier == result.supplier,
+                            PartsPriceObservation.condition == result.condition,
+                            PartsPriceObservation.observed_date == today,
+                        )
                     )
+                    if existing.scalar_one_or_none() is not None:
+                        continue
+
+                    session.add(PartsPriceObservation(
+                        part_name=part_name,
+                        part_name_normalised=normalised,
+                        make=make,
+                        model=model,
+                        year=year,
+                        supplier=result.supplier,
+                        condition=result.condition,
+                        base_price_pence=result.base_price_pence,
+                        delivery_pence=result.delivery_pence,
+                        total_cost_pence=result.total_cost_pence,
+                        search_method=search_method,
+                        ebay_item_url=result.url or None,
+                        observed_date=today,
+                    ))
+
+                await session.flush()
+                logger.debug(
+                    "[PARTS_OBS] %d observation(s) — '%s' %s %s %d via %s",
+                    len(results), part_name, make, model, year, search_method,
                 )
-                if existing.scalar_one_or_none() is not None:
-                    continue
-
-                session.add(PartsPriceObservation(
-                    part_name=part_name,
-                    part_name_normalised=normalised,
-                    make=make,
-                    model=model,
-                    year=year,
-                    supplier=result.supplier,
-                    condition=result.condition,
-                    base_price_pence=result.base_price_pence,
-                    delivery_pence=result.delivery_pence,
-                    total_cost_pence=result.total_cost_pence,
-                    search_method=search_method,
-                    ebay_item_url=result.url or None,
-                    observed_date=today,
-                ))
-
-            await session.flush()
-            logger.debug(
-                "[PARTS_OBS] %d observation(s) — '%s' %s %s %d via %s",
-                len(results), part_name, make, model, year, search_method,
-            )
         except Exception as exc:
             logger.warning("[PARTS_OBS] Failed to record: %s", exc)
-            try:
-                await session.rollback()
-            except Exception:
-                pass
 
     async def _compatibility_search(
         self,
@@ -259,8 +257,14 @@ class EbayPartsAdapter(BasePartsSupplierAdapter):
             data = await client.get("/item_summary/search", params)
         except httpx.HTTPStatusError as exc:
             status = exc.response.status_code
-            if 400 <= status < 500:
+            if status == 400:
                 self._note_compat_rejection(status, exc)
+                return None
+            if 400 < status < 500:
+                # Rate limit / auth: not a syntax rejection — fall back for this part only
+                logger.warning(
+                    "EbayPartsAdapter: compatibility search HTTP %d for '%s'", status, part_name
+                )
                 return None
             logger.warning(
                 "EbayPartsAdapter: compatibility search failed for '%s': %s",
@@ -372,7 +376,7 @@ class EbayPartsAdapter(BasePartsSupplierAdapter):
         for item in items:
             try:
                 base_price_pence = int(
-                    float(item["price"]["value"]) * 100
+                    round(float(item["price"]["value"]) * 100)
                 )
                 shipping_options = item.get("shippingOptions", [])
                 if shipping_options:

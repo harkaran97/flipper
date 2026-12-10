@@ -431,7 +431,7 @@ def _raw_listing_from_summary(item: dict) -> RawListing | None:
             source="ebay",
             title=item["title"],
             description=item.get("shortDescription", ""),
-            price_pence=int(float(price_value) * 100),
+            price_pence=round(float(price_value) * 100),
             postcode=item.get("itemLocation", {}).get("postalCode", ""),
             url=item["itemWebUrl"],
             raw_json=item,

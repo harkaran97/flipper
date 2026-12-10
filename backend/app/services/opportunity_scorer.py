@@ -118,6 +118,11 @@ def classify_opportunity_with_reason(
     ):
         return OpportunityClass.EXCLUDE, "price_implausible"
 
+    # A fault we can't price makes the profit a guess — don't show it (TASK_042 W4).
+    # The [TAXONOMY GAP] / [ESTIMATOR] log names the fault to fix.
+    if has_unpriced_faults:
+        return OpportunityClass.EXCLUDE, "unpriced_repair"
+
     if true_profit_pence < 0:
         return OpportunityClass.EXCLUDE, "negative_profit"
 
@@ -131,19 +136,10 @@ def classify_opportunity_with_reason(
             return OpportunityClass.SPECULATIVE, None
         return OpportunityClass.EXCLUDE, "no_faults_detected"
 
-    # 2. Worth a look — vague listings with low confidence + unpriced faults
-    if (
-        market_value_confidence == "low"
-        and has_unpriced_faults
-        and len(vagueness_signals) >= 2
-    ):
-        return OpportunityClass.WORTH_A_LOOK, None
-
     # 3. Strong — clean data, good margin
     if (
         true_margin_pct >= 40.0
         and market_value_confidence in ("high", "medium")
-        and not has_unpriced_faults
     ):
         return OpportunityClass.STRONG, None
 

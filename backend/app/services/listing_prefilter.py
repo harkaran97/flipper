@@ -164,6 +164,8 @@ OPPORTUNITY_SIGNALS = [
     "priced to sell", "price drop", "price reduced", "below book",
     "below trade", "trade price", "bargain", "snip",
     # Project / stored
+    "project", "repairable", "no mot", "drives but", "mot failure", "failed mot",
+    "minor fault", "warning light",  # eBay search phrases (TASK_042 W4)
     "project car", "barn find", "barn stored", "been in storage",
     "dry stored", "long term storage", "laid up", "off the road", "sorn",
     # Incomplete
