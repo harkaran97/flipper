@@ -58,6 +58,7 @@ def test_search_sends_price_currency():
     params = adapter._client.get.call_args.args[1]
     assert "priceCurrency:GBP" in params["filter"]
     assert "price:[" in params["filter"]
+    assert "buyingOptions:{FIXED_PRICE|AUCTION|CLASSIFIED_AD}" in params["filter"]
 
 
 def test_search_runs_each_phrase_and_dedupes_by_item_id():

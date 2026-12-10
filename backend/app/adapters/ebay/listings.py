@@ -390,6 +390,9 @@ class EbayListingsAdapter(BaseListingsAdapter):
                 f"price:[{min_price}..{max_price}],"
                 f"priceCurrency:GBP,"
                 f"itemLocationCountry:GB,"
+                # Many private car sales are classified ads, which Browse leaves
+                # out unless asked for explicitly.
+                f"buyingOptions:{{FIXED_PRICE|AUCTION|CLASSIFIED_AD}},"
                 f"maxDeliveryDistance:{{80|km}}"
             ),
             "buyerPostalCode": postcode,
