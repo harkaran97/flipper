@@ -6,8 +6,8 @@ Multi-source parts pricing service.
 Queries eBay, Autodoc, GSF, CarParts4Less, and car-parts.co.uk in parallel.
 Aggregates, deduplicates, sorts by total cost, and caches results 24hrs.
 
-Cache key: "{part_name_slug}_{make}_{model}_{year_band}"
-e.g. "clutch_kit_bmw_320d_2010s"
+Cache key: "{part_name_slug}_{make}_{model}_{year}"
+e.g. "clutch_kit_bmw_320d_2014"
 
 Adapter failures are silent — the service returns results from working adapters.
 If all adapters fail, returns an empty PartsPricingResult (never raises).
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 class PartsPricingService:
     """
     Aggregates parts pricing from multiple UK suppliers.
-    Cache-first: results cached 24hrs by (part_name, make, model, year_band).
+    Cache-first: results cached 24hrs by (part_name, make, model, exact year).
     """
 
     def __init__(self) -> None:
@@ -148,11 +148,10 @@ class PartsPricingService:
 
     def _build_cache_key(self, part_name: str, make: str, model: str, year: int) -> str:
         """Builds a normalised cache key from part + vehicle info."""
-        year_band = f"{(year // 10) * 10}s"  # 2015 → "2010s"
         slug = re.sub(r"[^a-z0-9]", "_", part_name.lower().strip())
         make_s = re.sub(r"[^a-z0-9]", "_", make.lower().strip())
         model_s = re.sub(r"[^a-z0-9]", "_", model.lower().strip())
-        return f"{slug}_{make_s}_{model_s}_{year_band}"
+        return f"{slug}_{make_s}_{model_s}_{year}"  # exact year, never a band
 
     def _filter_and_deduplicate(self, parts: list[PartResult]) -> list[PartResult]:
         """

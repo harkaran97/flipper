@@ -15,6 +15,8 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+pytestmark = pytest.mark.asyncio
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../backend"))
 
 from app.adapters.ebay.client import EbayClient
