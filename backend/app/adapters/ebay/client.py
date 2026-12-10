@@ -2,7 +2,8 @@
 eBay OAuth 2.0 Client
 
 Handles client credentials flow for the eBay Browse API.
-Caches tokens in memory and auto-refreshes before expiry.
+Caches the token in memory, shared by every EbayClient in the process
+(one token serves all searches for ~2 hours), and refreshes before expiry.
 Never instantiated when EBAY_STUB=true.
 """
 
@@ -28,9 +29,11 @@ class EbayAuthError(Exception):
 class EbayClient:
     """Authenticated HTTP client for the eBay Browse API."""
 
+    # Shared across instances: adapters create clients per call, the token is the same
+    _token: str | None = None
+    _token_expiry: float = 0.0
+
     def __init__(self) -> None:
-        self._token: str | None = None
-        self._token_expiry: float = 0.0
         self._http = httpx.AsyncClient(timeout=30.0)
 
     async def get_token(self) -> str:
@@ -62,10 +65,10 @@ class EbayClient:
             )
 
         data = response.json()
-        self._token = data["access_token"]
-        self._token_expiry = time.time() + data["expires_in"]
+        EbayClient._token = data["access_token"]
+        EbayClient._token_expiry = time.time() + data["expires_in"]
         logger.info("eBay token refreshed, expires in %ds", data["expires_in"])
-        return self._token
+        return EbayClient._token
 
     async def get(self, path: str, params: dict) -> dict:
         """Authenticated GET against the eBay Browse API."""
