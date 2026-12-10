@@ -428,17 +428,17 @@ class EbayListingsAdapter(BaseListingsAdapter):
 
 def _raw_listing_from_summary(item: dict) -> RawListing | None:
     try:
-        price_value = item.get("price", {}).get("value", "0")
+        price_value = (item.get("price") or {}).get("value", "0")
         return RawListing(
             external_id=item["itemId"],
             source="ebay",
             title=item["title"],
             description=item.get("shortDescription", ""),
             price_pence=round(float(price_value) * 100),
-            postcode=item.get("itemLocation", {}).get("postalCode", ""),
+            postcode=(item.get("itemLocation") or {}).get("postalCode", ""),
             url=item["itemWebUrl"],
             raw_json=item,
         )
-    except (KeyError, ValueError) as e:
+    except (KeyError, ValueError, TypeError, AttributeError) as e:
         logger.warning("Skipping malformed eBay item: %s", e)
         return None

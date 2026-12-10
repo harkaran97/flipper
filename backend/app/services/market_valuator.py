@@ -225,11 +225,16 @@ async def _add_vehicle_details(
     urls = [c.url for c in comps]
     if not urls:
         return fetched_urls
-    known = {
-        row.url: row for row in (await session.execute(
-            select(ComparableListing).where(ComparableListing.url.in_(urls))
-        )).scalars().all()
-    }
+    known: dict = {}
+    try:
+        async with session.begin_nested():
+            known = {
+                row.url: row for row in (await session.execute(
+                    select(ComparableListing).where(ComparableListing.url.in_(urls))
+                )).scalars().all()
+            }
+    except Exception:
+        logger.error("[VALUATION] comparable_listings lookup failed — fetching details afresh", exc_info=True)
     adapter = get_sold_adapter()
     reused = 0
     for c in comps:

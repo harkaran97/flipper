@@ -237,11 +237,17 @@ async def select_listing_ids(session, all_listings: bool = False) -> list[uuid.U
     return list((await session.execute(stmt)).scalars().all())
 
 
+_running = False  # one reprice at a time: overlapping runs could restore the wrong saved flag
+
+
 async def _run_reprice(bus: EventBus, listing_ids: list[uuid.UUID]) -> None:
+    global _running
     try:
         await reprice_listings(bus, listing_ids)
     except Exception as e:
         logger.error("[REPRICE] run failed: %s", e, exc_info=True)
+    finally:
+        _running = False
 
 
 @router.post("/reprice-feed", status_code=202)
@@ -254,6 +260,12 @@ async def reprice_feed(
     Re-run estimation, valuation and scoring (no AI) on the live feed.
     Returns {"listings_queued": N}, or 429 within the shared cooldown window.
     """
+    global _running
+    if _running:
+        return JSONResponse(
+            status_code=429,
+            content={"status": "running", "message": "A reprice is already running"},
+        )
     elapsed = _seconds_since_last_trigger()
     if elapsed is not None and elapsed < _COOLDOWN_SECONDS:
         return JSONResponse(
@@ -271,5 +283,6 @@ async def reprice_feed(
 
     trigger_poll_module._last_triggered_at = datetime.now(timezone.utc)
     logger.info("[REPRICE] Queuing %d listings (all=%s)", len(listing_ids), all)
+    _running = True
     background_tasks.add_task(_run_reprice, bus, listing_ids)
     return {"listings_queued": len(listing_ids)}

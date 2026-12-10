@@ -60,8 +60,12 @@ _FAULT_CACHE_TTL_DAYS = 1
 
 
 def _fault_cache_key(make: str, model: str, year: int, fault_type: str) -> str:
-    """Builds fault_cache key: {make}_{model}_{year}_{fault_type}."""
-    return f"{make.lower()}_{model.lower()}_{year}_{fault_type}"
+    """Builds fault_cache key: v2_{make}_{model}_{year}_{fault_type}.
+
+    v2 (TASK_042): entries written before the "every main part priced" rule could
+    hold an engine job priced as its oil and filters — never reuse them.
+    """
+    return f"v2_{make.lower()}_{model.lower()}_{year}_{fault_type}"
 
 
 def _is_cache_valid(entry: FaultCache) -> bool:

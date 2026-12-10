@@ -141,7 +141,10 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - All prices in pence (integers) — never floats, never pounds
 - Railway injects `PORT` (currently 8080) and the app listens on it. The public domain's target port (Settings → Networking) must match, or every request returns 502 "Application failed to respond" while the internal health check still passes. Was 8000 until Dec 2026.
 - After deploying a change to fault taxonomy, repair pricing, valuation or scoring rules, call `POST /api/v1/reprice-feed` (`?all=true` for every processed listing with faults): it canonicalises stored fault names and re-runs estimation → valuation → scoring with no AI calls, keeping each opportunity's id, saved flags and created_at. Without it, cars already in the feed keep their old numbers. Shares the 5-minute cooldown with /trigger-poll; check the `[REPRICE]` log lines
-- Never run `alembic stamp` against production: it records a revision without running it (Dec 2026: 015 was stamped and its columns had to be added by hand)
+- `init_db()` re-applies every migration's `ADD COLUMN IF NOT EXISTS` at boot (`_COLUMNS_SAFETY_NET` in `core/database.py`) — a new migration that adds columns must add its statements there too, so a skipped migration can't break every query
+- Reference data is seeded at every boot (idempotent); the fault taxonomy depends on it
+- Changing how a cached value is computed means versioning its cache key (`fault_cache` keys are `v2_…`) — old entries would bypass the new rules for a full TTL
+- - Never run `alembic stamp` against production: it records a revision without running it (Dec 2026: 015 was stamped and its columns had to be added by hand)
 
 ## Updating this file
 - After every task, ask yourself: did this task reveal a rule that should never be broken again?
