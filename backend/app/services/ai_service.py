@@ -7,6 +7,7 @@ Enforces cost controls: model selection, token limits, caching.
 import json
 import logging
 
+from app.services.fault_taxonomy import canonical_fault_list_text
 from config import settings
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,20 @@ Your tasks:
 
 IMPORTANT: Do not put completed maintenance work in mechanical_faults.
 A recently replaced timing belt is NOT a fault — it reduces buyer cost.
+
+CANONICAL FAULT TYPES — every mechanical fault's fault_type MUST be exactly one of:
+{canonical_fault_types}
+
+Choosing the fault_type:
+- Pick the single closest canonical type for each fault. Do not invent names
+  such as "engine_not_running" or "unknown_engine_fault".
+- Engine needs replacing, seized, blown, "needs a new engine/lump", "not worth
+  fitting a new engine" -> engine_failure.
+- Non-runner / won't start / not running and the seller does not say why ->
+  non_start_unknown. If the cause IS stated (flat battery, starter, cambelt
+  snapped...), use that cause's type instead.
+- Only if no canonical type fits, use "other:<short_snake_case>" (e.g.
+  "other:sunroof_leak"). These are logged as gaps in our taxonomy.
 
 Common UK terms to recognise:
 - "mayo/mayonnaise under cap" = coolant in oil = head gasket failure
@@ -103,7 +118,7 @@ Return ONLY valid JSON, no other text:
   "write_off_category": "clean|cat_n|cat_s|cat_a|cat_b|flood|fire|unknown_writeoff",
   "mechanical_faults": [
     {{
-      "fault_type": "<normalised_fault_type>",
+      "fault_type": "<one canonical fault type, or other:<short_snake_case>>",
       "severity": "critical|high|medium|low",
       "evidence": "<exact phrase from listing that indicates this fault>",
       "explanation": "<one plain-English sentence a non-mechanic understands, max 20 words>",
@@ -152,7 +167,8 @@ Rules:
   for every other field, and null when the listing does not say. Never guess.
 - explanation: describe what is wrong with THIS car in everyday words, based on the
   seller's evidence. No jargon, no part numbers.
-- Use normalised fault type names matching the common_problems table
+- fault_type comes from CANONICAL FAULT TYPES above; "other:<short_snake_case>" only
+  when none fits
 - overall_confidence reflects how much useful signal the listing contains,
   not how good an opportunity it is (that is determined later in TASK_006)
 """
@@ -199,6 +215,52 @@ STUB_AI_RESPONSE = {
 }
 
 
+def build_problem_detection_prompt(
+    make: str,
+    model: str,
+    year: int,
+    fuel_type: str | None,
+    engine_code: str | None,
+    title: str,
+    description: str,
+    transmission: str | None = None,
+    mileage: int | None = None,
+    body_type: str | None = None,
+    price_pence: int = 0,
+    missing_fields: list[str] | None = None,
+) -> str:
+    """Fills PROBLEM_DETECTION_PROMPT, including the canonical fault type list."""
+    # Build engine display: "{engine_cc}cc {fuel_type}" or "Unknown"
+    if engine_code and str(engine_code).lstrip("-").isdigit():
+        engine_display = f"{engine_code}cc {fuel_type or ''}".strip()
+    else:
+        engine_display = f"{engine_code or 'Unknown'} {fuel_type or ''}".strip()
+
+    mileage_display = f"{mileage:,}" if mileage else "Unknown"
+    price_display = f"{price_pence / 100:.0f}" if price_pence else "Unknown"
+
+    missing = missing_fields or []
+    missing_fields_display = (
+        ", ".join(missing) if missing
+        else "none — all fields obtained from eBay structured data"
+    )
+
+    return PROBLEM_DETECTION_PROMPT.format(
+        make=make,
+        model=model,
+        year=year or "Unknown",
+        engine_display=engine_display,
+        transmission=transmission or "Unknown",
+        mileage_display=mileage_display,
+        body_type=body_type or "Unknown",
+        title=title,
+        price_display=price_display,
+        description=description or "No description provided.",
+        missing_fields_display=missing_fields_display,
+        canonical_fault_types=canonical_fault_list_text(),
+    )
+
+
 async def detect_problems_ai(
     make: str,
     model: str,
@@ -242,33 +304,19 @@ async def detect_problems_ai(
 
     model_id = "claude-haiku-4-5"
 
-    # Build engine display: "{engine_cc}cc {fuel_type}" or "Unknown"
-    if engine_code and str(engine_code).lstrip("-").isdigit():
-        engine_display = f"{engine_code}cc {fuel_type or ''}".strip()
-    else:
-        engine_display = f"{engine_code or 'Unknown'} {fuel_type or ''}".strip()
-
-    mileage_display = f"{mileage:,}" if mileage else "Unknown"
-    price_display = f"{price_pence / 100:.0f}" if price_pence else "Unknown"
-
-    missing = missing_fields or []
-    missing_fields_display = (
-        ", ".join(missing) if missing
-        else "none — all fields obtained from eBay structured data"
-    )
-
-    prompt = PROBLEM_DETECTION_PROMPT.format(
+    prompt = build_problem_detection_prompt(
         make=make,
         model=model,
-        year=year or "Unknown",
-        engine_display=engine_display,
-        transmission=transmission or "Unknown",
-        mileage_display=mileage_display,
-        body_type=body_type or "Unknown",
+        year=year,
+        fuel_type=fuel_type,
+        engine_code=engine_code,
         title=title,
-        price_display=price_display,
-        description=description or "No description provided.",
-        missing_fields_display=missing_fields_display,
+        description=description,
+        transmission=transmission,
+        mileage=mileage,
+        body_type=body_type,
+        price_pence=price_pence,
+        missing_fields=missing_fields,
     )
 
     logger.info(

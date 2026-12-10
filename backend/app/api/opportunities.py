@@ -371,7 +371,7 @@ async def get_opportunity_detail(
             description=cp.description if cp else None,
             explanation=fault.explanation,
             seller_quote=fault.evidence,
-            labour_days=cp.labour_days_default if cp else 1.0,
+            labour_days=cp.labour_days_default if cp else 0.0,
         ))
 
     # Load FaultPart rows for all fault types

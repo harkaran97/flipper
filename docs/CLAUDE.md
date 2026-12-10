@@ -106,6 +106,14 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - Scoring excludes `year_unknown`, `price_implausible` (value > `MAX_VALUE_TO_PRICE_RATIO` × price, default 10) and `no_faults_detected`; a zero-fault listing that clears the STRONG bar is capped at SPECULATIVE with `profit_is_best_case`
 - `MIN_PRICE_PENCE=100000`, `MAX_PRICE_PENCE=1500000` set as Railway env vars
 
+## Fault taxonomy rules (TASK_042 W2)
+- The canonical fault types are `COMMON_PROBLEMS_SEED` in `core/seed_data.py`; the AI prompt lists them and must pick one per fault, or `other:<short_snake_case>`
+- `services/fault_taxonomy.canonicalise_faults()` maps free-form names onto the taxonomy (engine not running / needs new engine → `engine_failure`; won't start, cause unknown → `non_start_unknown`) before faults are stored
+- Never invent a repair cost or labour days: a fault with no parts list, no pre-seeded cost and no parts price is unpriced (`has_unpriced_faults`, never STRONG) and logged `[TAXONOMY GAP]` — fix it in seed data. (The old £300–£800 + 1 day placeholder priced an engine replacement as £1,100 + 2 days)
+- `cars_common_problems` rows with source `system_observed` are placeholder costs from before TASK_042 and are ignored for pricing
+- `non_start_unknown` is priced as the expected cost of `NON_START_PRIORS` causes (each priced from its own parts list) plus diagnosis time; the fault explanation states the allowance
+- Every canonical fault needs labour days in `LABOUR_DAYS_DEFAULTS` and a parts list (unit-tested)
+
 ## Cost controls (do not bypass)
 - Claude Haiku ONLY in the pipeline — never Sonnet without explicit approval
 - LinkUp: comparables only, `depth="flash"` + `output_type="searchResults"` (cheapest, raw); cache-first per make/model/year/mileage band — 30 days, empty answers 7 days (`LINKUP_CACHE_DAYS`, `LINKUP_EMPTY_CACHE_DAYS`)
