@@ -462,6 +462,7 @@ def _valuation_breakdown(evidence: dict | None) -> ValuationBreakdown | None:
             ignored=evidence.get("ignored") or {},
             disagree=bool(evidence.get("disagree")),
             widening_step=evidence.get("widening_step"),
+            curve=evidence.get("curve"),
         )
     except Exception as exc:
         logger.warning("Could not read valuation evidence: %s", exc)

@@ -69,7 +69,8 @@ class ValuationBreakdown(BaseModel):
     used: list[ComparableCar]
     ignored: dict[str, int]  # plain-English reason → count
     disagree: bool = False   # eBay and other sites disagree by > 30%
-    widening_step: str | None = None  # "exact", "year ±2", "engine ±20%" (TASK_042)
+    widening_step: str | None = None  # "exact", "year ±2", "engine ±20%", "model curve" (TASK_042)
+    curve: dict | None = None          # model-curve fit (cars, years, mileage range…) when step is "model curve"
 
 
 class OpportunityCard(BaseModel):

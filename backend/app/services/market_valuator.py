@@ -14,6 +14,10 @@ Rules (TASK_041, TASK_042 W1):
 - The clean comparables of an equivalent are kept in valuation_index. A car whose
   equivalent has a row fresher than settings.valuation_index_days is valued from it
   with NO API calls; otherwise eBay + LinkUp are searched and the row is rebuilt.
+- Still fewer than MIN_MATCHED after engine ±20%: the model's age/mileage curve
+  (services/model_curve.py) from the snapshot + comparable_listings (last 90 days),
+  computed per car at valuation time and never cached; when any guard fails the car
+  keeps its thin value (and stays excluded as before).
   A row with fewer than MIN_MATCHED comparables is rebuilt next time, and a failed
   eBay search never writes a row.
 - Each car is valued from the nearest-mileage comparables of its equivalent:
@@ -56,9 +60,18 @@ from app.services.comparables import (
     is_roadworthy_title,
     item_number,
     parse_linkup_results,
+    source_label,
     value_from_snapshot,
 )
-from app.services.equivalents import Spec, equivalent_key, spec_mismatch, spec_of, spec_of_vehicle
+from app.services.equivalents import (
+    Spec,
+    equivalent_key,
+    make_aliases,
+    spec_mismatch,
+    spec_of,
+    spec_of_vehicle,
+)
+from app.services.model_curve import CURVE_LOOKBACK_DAYS, CURVE_YEAR_RANGE, apply_model_curve
 from app.services.search_service import search_comparables
 from config import settings
 
@@ -415,6 +428,50 @@ async def _rebuild_index(
     return snapshot, ignored, cleaned["step"], now
 
 
+async def _curve_candidates(
+    session: AsyncSession,
+    subject: Spec,
+    vehicle: Vehicle,
+    snapshot: list[dict],
+) -> list[tuple[Comparable, str | None, str | None]]:
+    """
+    Candidates for the model curve (services/model_curve.py), as (comparable, make, model):
+    the equivalent's snapshot first (searched by this car's make + model), then
+    comparable_listings rows of the same make seen within CURVE_LOOKBACK_DAYS with year
+    (subject ±CURVE_YEAR_RANGE) and mileage known, ordered by URL. No API calls.
+    Both the HIT and REBUILD paths call this at valuation time — a REBUILD has already
+    upserted its eBay + LinkUp results into comparable_listings — so both see the same pool.
+    """
+    candidates = [(Comparable.from_dict(d), vehicle.make, vehicle.model) for d in snapshot]
+    aliases = make_aliases(subject.make)
+    if not aliases or not subject.year:
+        return candidates
+    since = datetime.utcnow() - timedelta(days=CURVE_LOOKBACK_DAYS)
+    try:
+        async with session.begin_nested():
+            rows = (await session.execute(
+                select(ComparableListing).where(
+                    func.lower(ComparableListing.make).in_(sorted(aliases)),
+                    ComparableListing.seen_at >= since,
+                    ComparableListing.year.between(subject.year - CURVE_YEAR_RANGE,
+                                                   subject.year + CURVE_YEAR_RANGE),
+                    ComparableListing.mileage.is_not(None),
+                    ComparableListing.price_pence > 0,
+                ).order_by(ComparableListing.url)
+            )).scalars().all()
+    except Exception:
+        logger.error("[VALUATION] comparable_listings curve lookup failed", exc_info=True)
+        return candidates
+    for row in rows:
+        c = Comparable(title=row.title, price_pence=row.price_pence, url=row.url, source=row.source,
+                       year=row.year, mileage=row.mileage, engine_cc=row.engine_cc, fuel=row.fuel,
+                       transmission=row.transmission, variant=row.variant, performance=bool(row.performance))
+        c.origin = "ebay" if source_label(row.source) == "eBay" else "linkup"
+        c.apply_spec(spec_of({}, row.title, make_hint=row.make))
+        candidates.append((c, row.make, row.model))
+    return candidates
+
+
 async def estimate_market_value(
     session: AsyncSession,
     listing_id: uuid.UUID,
@@ -475,6 +532,18 @@ async def estimate_market_value(
         },
         stored_step=step,
     )
+    if result["comp_count"] < MIN_MATCHED:
+        # Last widening step: the model's age/mileage curve. Never cached in valuation_index
+        # (it depends on this car's own year and mileage); a rejected curve leaves `result`.
+        result = apply_model_curve(
+            result, subject, vehicle.mileage,
+            await _curve_candidates(session, subject, vehicle, snapshot),
+            self_item_number=item_number(listing.external_id if listing else None),
+            self_url=listing.url if listing else None,
+            factor=settings.ask_to_sale_factor, key=key,
+            extra_evidence={k: result["evidence"].get(k) for k in
+                            ("equivalent_key", "spec", "from_index", "index_refreshed_at")},
+        )
     step = result["step"]   # the step actually used for this car's mileage
     linkup_used = sum(1 for c in result["evidence"]["used"] if c.get("origin") == "linkup")
 

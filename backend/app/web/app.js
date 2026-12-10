@@ -305,10 +305,14 @@
     }
     const n = v.used.length;
     const pct = Math.round((1 - v.factor) * 100);
-    const explain = `The middle asking price of ${n} similar ${plural(n, "car", "cars")} for sale is ${money(v.median_asking_pence)}.`
+    const curve = v.widening_step === "model curve";
+    const explain = (curve
+      ? `We expect a car like this to be advertised for about ${money(v.median_asking_pence)}.`
+      : `The middle asking price of ${n} similar ${plural(n, "car", "cars")} for sale is ${money(v.median_asking_pence)}.`)
       + (pct > 0 ? ` Cars usually sell for about ${pct}% less than they're advertised for, so we expect about ${money(d.market_value_pence)}.` : "");
     // used[] is sorted by price; mark the middle one (two for an even count)
-    const mids = n % 2 ? [Math.floor(n / 2)] : [n / 2 - 1, n / 2];
+    // (no middle for a model-curve estimate: its value isn't the middle price)
+    const mids = curve ? [] : n % 2 ? [Math.floor(n / 2)] : [n / 2 - 1, n / 2];
     const rows = v.used.map((c, i) => {
       // Spec line from the API, e.g. "120d · 2.0 diesel · manual · 2012 · 78,000 miles"
       const meta = c.spec_line
@@ -324,6 +328,7 @@
     const widened = {
       "year ±2": "Too few exact matches, so we included cars up to 2 years older or newer.",
       "engine ±20%": "Too few exact matches, so we included cars up to 2 years apart and slightly different engine sizes.",
+      "model curve": `Too few cars like this for sale, so we estimated from ${n} ${plural(n, "car", "cars")} of the same model across different years and mileages.`,
     }[v.widening_step];
     const widenedHtml = widened ? `<p class="ignored">${esc(widened)}</p>` : "";
     return `<section class="panel"><h2>What it will sell for</h2>

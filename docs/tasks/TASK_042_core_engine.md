@@ -41,7 +41,7 @@ This task removes the known gaps found in production (Dec 2026):
   match the subject; variant code must match when both sides have one; year ±1 then widening;
   mileage handled at read time (nearest-mileage comparables).
 - **Widening order** when fewer than 5 matched comparables: exact → year ±2 → neighbouring engine
-  size (±20%) → (later) model-level age/mileage curve. Record which step was used.
+  size (±20%) → model-level age/mileage curve (`model curve`, services/model_curve.py). Record which step was used.
 - **Valuation index table** (`valuation_index`, new, migration 017, idempotent): one row per
   equivalent key: comparables snapshot (with spec + mileage + source + url), median asking,
   refreshed_at, widening step, comparable count. **Refreshed at most monthly** (30 days):

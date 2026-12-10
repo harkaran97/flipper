@@ -10,7 +10,8 @@ Pipeline:  raw results → Comparable → clean_for_index() → (valuation_index
 
 TASK_042 W1: every comparable carries a spec (variant, engine, fuel, transmission,
 performance flag — services/equivalents.py) and must match the subject's spec;
-when fewer than MIN_MATCHED match, the rules widen: exact → year ±2 → engine ±20%.
+when fewer than MIN_MATCHED match, the rules widen: exact → year ±2 → engine ±20%
+(→ the model's age/mileage curve, services/model_curve.py, applied by the valuator).
 The index snapshot holds the widest step's cars, each tagged with the narrowest step it
 qualifies for; the step is chosen per car at valuation time, AFTER its mileage filter,
 so a high- or low-mileage car widens when the nearby-mileage pool is too thin.

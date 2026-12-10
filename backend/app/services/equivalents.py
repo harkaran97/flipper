@@ -144,6 +144,14 @@ def normalise_make(make: str | None) -> str | None:
     return _MAKE_CANON.get(m, m)
 
 
+def make_aliases(make: str | None) -> set[str]:
+    """Lowercase spellings that normalise to the same make: 'volkswagen' → {'volkswagen', 'vw'}."""
+    canon = normalise_make(make)
+    if not canon:
+        return set()
+    return {canon} | {k for k, v in _MAKE_CANON.items() if v == canon}
+
+
 def normalise_model(make: str | None, model: str | None) -> str | None:
     """Lowercase, make prefix removed; BMW '320d' → '3 series', Mercedes 'C220' → 'c-class'."""
     if not model or model.strip().lower() in ("unknown", "none", ""):
