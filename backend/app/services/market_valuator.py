@@ -142,9 +142,10 @@ async def _linkup_comparables(
     key = linkup_cache_key(vehicle.make, vehicle.model, vehicle.year, vehicle.mileage)
     cached = None
     try:
-        cached = (await session.execute(
-            select(LinkupMarketValueCache).where(LinkupMarketValueCache.cache_key == key)
-        )).scalar_one_or_none()
+        async with session.begin_nested():
+            cached = (await session.execute(
+                select(LinkupMarketValueCache).where(LinkupMarketValueCache.cache_key == key)
+            )).scalar_one_or_none()
     except Exception:
         logger.error("[LINKUP] cache lookup failed for key=%s", key, exc_info=True)
 
@@ -175,19 +176,21 @@ async def _linkup_comparables(
 
     ttl = settings.linkup_cache_days if comps else settings.linkup_empty_cache_days
     try:
-        if cached is not None:
-            await session.delete(cached)
+        # Savepoint: a failed cache write must not abort the valuation's transaction
+        async with session.begin_nested():
+            if cached is not None:
+                await session.delete(cached)
+                await session.flush()
+            session.add(LinkupMarketValueCache(
+                cache_key=key,
+                # Legacy columns from the old structured-answer cache; unused now.
+                median_sold_price_gbp=0.0, price_range_low_gbp=0.0, price_range_high_gbp=0.0,
+                sample_count=len(comps),
+                raw_response_json={"query": query, "raw_count": len(results),
+                                   "comparables": [c.as_dict() for c in comps]},
+                ttl_days=ttl,
+            ))
             await session.flush()
-        session.add(LinkupMarketValueCache(
-            cache_key=key,
-            # Legacy columns from the old structured-answer cache; unused now.
-            median_sold_price_gbp=0.0, price_range_low_gbp=0.0, price_range_high_gbp=0.0,
-            sample_count=len(comps),
-            raw_response_json={"query": query, "raw_count": len(results),
-                               "comparables": [c.as_dict() for c in comps]},
-            ttl_days=ttl,
-        ))
-        await session.flush()
     except Exception:
         logger.error("[LINKUP] cache write failed for key=%s", key, exc_info=True)
     return comps
