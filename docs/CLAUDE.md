@@ -121,6 +121,14 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - `non_start_unknown` is priced as the expected cost of `NON_START_PRIORS` causes (each priced from its own parts list) plus diagnosis time; the fault explanation states the allowance
 - Every canonical fault needs labour days in `LABOUR_DAYS_DEFAULTS` and a parts list (unit-tested)
 
+## Coverage rules (TASK_042 W4)
+- Binary: a car is shown only with a profit we stand behind. Unpriced repairs are excluded (`unpriced_repair`), and the app never shows confidence levels or "rough guide" caveats
+- The scorer writes `excluded:<reason>` to `listings.skip_reason`; every poll logs `[COVERAGE] local=… priced=… not_priced=… reasons={…}` — each reason is a pipeline gap to fix, not a UI state
+- A fault is unpriced if any non-consumable part has no price — never price an engine job from its oil and filters
+- Every eBay `SEARCH_PHRASES` entry must also pass the pre-filter on its own (unit-checkable), or each hit costs a detail call and is thrown away
+- eBay `compatibility_filter` pairs are `;`-separated (`Year:2014;Make:BMW;Model:320d`); commas made every parts lookup 400
+- Pounds → pence uses `round()`, never `int()` (int(19.99*100) == 1998)
+
 ## Cost controls (do not bypass)
 - Claude Haiku ONLY in the pipeline — never Sonnet without explicit approval
 - LinkUp: comparables only, `depth="flash"` + `output_type="searchResults"` (cheapest, raw); cache-first per make/model/year/mileage band — 30 days, empty answers 7 days (`LINKUP_CACHE_DAYS`, `LINKUP_EMPTY_CACHE_DAYS`)

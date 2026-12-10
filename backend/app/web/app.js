@@ -294,20 +294,13 @@
     return `<header class="header"><h1>${title}</h1><p>${sub}</p></header>${body}`;
   }
 
-  function confidenceText(d) {
-    const n = d.market_value_comp_count;
-    if (d.market_value_confidence === "high") return `Based on ${n} similar ${plural(n, "car", "cars")} for sale. We're fairly confident.`;
-    if (d.market_value_confidence === "medium") return `Based on only ${n} similar ${plural(n, "car", "cars")} for sale. Treat it as a rough guide.`;
-    return `Based on very few similar cars. Check prices yourself before buying.`;
-  }
-
   // "What it will sell for" — the headline plus the cars it's made of, with sources.
   function sellPanelHtml(d) {
     const v = d.valuation;
     if (!v || !v.used || !v.used.length) {
       const links = (d.sold_comp_urls || []).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener"><span>Similar car ${i + 1}</span><b>${ICON_OUT.replace("<svg", '<svg width="18" height="18" style="fill:none;stroke:currentColor;stroke-width:2.25"')}</b></a>`).join("");
       return `<section class="panel"><h2>What it will sell for</h2>
-        <p class="big">about ${money(d.market_value_pence)}</p><p>${esc(confidenceText(d))}</p>
+        <p class="big">about ${money(d.market_value_pence)}</p>
         ${links ? `<details><summary>See similar cars for sale</summary><div class="list">${links}</div></details>` : ""}</section>`;
     }
     const n = v.used.length;
@@ -336,12 +329,9 @@
     return `<section class="panel"><h2>What it will sell for</h2>
       <p class="big">about ${money(d.market_value_pence)}</p>
       <p>${esc(explain)}</p>
-      ${v.disagree ? '<p class="warn">eBay and other sites disagree on the price of this car — treat this figure with care.</p>' : ""}
-      <p>${esc(confidenceText(d))}</p>
       <details><summary>See the ${n} ${plural(n, "car", "cars")}</summary><div class="list comps">${rows}</div>${widenedHtml}${ignored}</details>
     </section>`;
   }
-
 
   function renderDetail(d) {
     const cls = classOf(d);
@@ -367,7 +357,6 @@
         ? `<a href="${esc(best.url)}" target="_blank" rel="noopener"><span>${esc(p.part_name)}<small>${esc(best.supplier)}</small></span><b>${money(best.total_cost_pence)}</b></a>`
         : `<div><span>${esc(p.part_name)}<small>${best ? esc(best.supplier) : "No price found yet"}</small></span><b>${best ? money(best.total_cost_pence) : "—"}</b></div>`);
     }));
-
 
     return `<div class="topbar">
         <a class="back" href="${esc(state.lastList)}">${ICON_BACK}${state.lastList === "#/saved" ? "Saved" : state.lastList === "#/projects" ? "Projects" : "Deals"}</a>
