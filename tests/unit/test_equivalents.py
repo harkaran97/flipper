@@ -80,6 +80,8 @@ def test_performance_cars_are_flagged(make, text):
     ("Audi", "Audi A3 2.0 TDI S line"),        # S line is a trim
     ("Audi", "Audi A4 Avant S-Line"),
     ("Mercedes-Benz", "Mercedes C220d AMG Line"),  # AMG Line is a trim
+    ("Mercedes-Benz", "Mercedes A180 AMG Sport"),  # AMG Sport is a trim too
+    ("Mercedes-Benz", "Mercedes C200 AMG-Sport Edition"),
     ("Ford", "Ford Fiesta 1.0 EcoBoost ST-Line"),  # ST-Line is not an ST
     ("Ford", "Ford Focus ST Line X"),
     ("Ford", "Ford Focus 1.6 SE"),
@@ -178,8 +180,8 @@ def test_spec_of_title_only_with_make_hint():
 def test_equivalent_key():
     s = Spec(make="bmw", model="1 series", variant="120d", engine_cc=1995, fuel="diesel",
              transmission="manual", year=2012)
-    assert equivalent_key(s) == "bmw|1 series|120d|2.0|diesel|manual|2012"
-    assert equivalent_key(Spec(make="ford", model="focus", year=2018)) == "ford|focus|?|?|?|?|2018"
+    assert equivalent_key(s) == "bmw|1 series|120d|2.0|diesel|manual|2012|std"
+    assert equivalent_key(Spec(make="ford", model="focus", year=2018)) == "ford|focus|?|?|?|?|2018|std"
     # Engine rounding: 1995 and 1968 cc are both 2.0 L
     assert equivalent_key(Spec(make="vw", engine_cc=1968)) == equivalent_key(Spec(make="vw", engine_cc=1995))
     # A 1M and a 120d are never the same equivalent
@@ -339,3 +341,233 @@ def test_valuation_breakdown_spec_line():
     old = _valuation_breakdown({"used": [{"title": "t", "price_pence": 1, "year": 2012, "mileage": None,
                                           "source_label": "eBay", "url": "u"}], "median_asking_pence": 1})
     assert old.used[0].spec_line == "2012" and old.widening_step is None
+
+
+# ── TASK_042 W1 review fixes ──────────────────────────────────────────────────
+
+def test_amg_sport_is_not_performance_but_amg_is():
+    assert performance_marker("Mercedes-Benz", "Mercedes A180 AMG Sport") is None
+    assert performance_marker("Mercedes-Benz", "Mercedes SLK 55 AMG") is not None
+    assert performance_marker("Mercedes-Benz", "Mercedes-AMG GT") == "AMG"
+
+
+def test_performance_flag_is_part_of_the_key():
+    std = Spec(make="volkswagen", model="golf", engine_cc=1984, fuel="petrol", year=2016)
+    perf = Spec(make="volkswagen", model="golf", engine_cc=1984, fuel="petrol", year=2016, performance=True)
+    assert equivalent_key(std).endswith("|std") and equivalent_key(perf).endswith("|perf")
+    assert equivalent_key(std) != equivalent_key(perf)
+
+
+def test_mk_generation_is_not_engine_size():
+    assert engine_cc_from_text("VW Golf Mk3.5 cabriolet") is None
+    assert engine_cc_from_text("Ford Focus MK2.5 Zetec") is None
+    assert engine_cc_from_text("Golf Mk 4.5 1.9 TDI") == 1900      # first plausible size after the Mk
+    assert engine_cc_from_text("Golf Mk4.5 GTI") is None
+    assert engine_cc_from_text("Golf 7.5 1.6 TDI") == 1600         # 7.5 is implausible → 1.6
+    assert engine_cc_from_text("Mustang 5.0 V8") == 5000
+
+
+def test_gtd_and_hdi_variants_ignore_word_order():
+    assert spec_of({"make": "VW"}, "VW Golf 2.0 TDI GTD 184").variant == "GTD"
+    assert spec_of({"make": "VW"}, "VW Golf GTD 2.0 TDI").variant == "GTD"
+    assert spec_of({"make": "Peugeot"}, "Peugeot 308 1.6 e-HDi Active").variant == "HDi"
+    assert spec_of({"make": "Peugeot"}, "Peugeot 308 1.6 HDi Active").variant == "HDi"
+    assert spec_of({"make": "Peugeot"}, "Peugeot 308 1.6 HDi BlueHDi").variant == "BlueHDi"
+    assert spec_of({"make": "Peugeot"}, "Peugeot 308 1.6 e-HDi").fuel == "diesel"
+
+
+def test_thousands_separator_in_cc():
+    from app.adapters.ebay.listings import _parse_engine_cc
+    assert engine_cc_from_text("1,995 cc") == 1995
+    assert engine_cc_from_text("BMW 120d 1,995cc manual") == 1995
+    assert spec_of({"make": "BMW", "Engine Size": "1,995 cc"}, "BMW 120d").engine_cc == 1995
+    assert _parse_engine_cc("1,995 cc") == 1995
+    assert _parse_engine_cc("1998cc") == 1998
+    assert _parse_engine_cc("2.0L") == 2000
+
+
+def test_bmw_hybrid_code_keeps_lowercase_e():
+    assert spec_of({"make": "BMW"}, "BMW 330e M Sport").variant == "330e"
+    assert spec_of({"make": "BMW"}, "BMW 330e M Sport").fuel == "hybrid"
+    assert spec_of({"make": "BMW"}, "BMW M135i").variant == "M135i"
+
+
+# Mileage-aware widening: the index snapshot carries the widest pool, each car tagged with
+# the narrowest step it matches at; the step is chosen per car after its mileage filter.
+
+def _index_pool(comps):
+    from app.services.comparables import clean_for_index
+    return clean_for_index(comps, [], subject=SUBJECT, self_item_number=None, self_url=None, year=2012)
+
+
+def _value(snapshot, mileage, **kw):
+    return value_from_snapshot(snapshot, {}, mileage=mileage, self_item_number=None, self_url=None,
+                               factor=0.9, max_n=12, **kw)
+
+
+def test_widening_is_chosen_after_the_mileage_filter():
+    exact_high_miles = [comp(i, 600000 + i * 1000, year=2012, mileage=150000, engine_cc=1995) for i in range(5)]
+    year_off_low_miles = [comp(10 + i, 650000 + i * 1000, year=2014, mileage=80000, engine_cc=1995)
+                          for i in range(5)]
+    far = [comp(30, 640000, year=2016, engine_cc=1995)]   # outside even year ±2
+    pool = _index_pool(exact_high_miles + year_off_low_miles + far)
+    assert pool["step"] == "exact"                         # unknown mileage: the exact cars suffice
+    assert len(pool["comps"]) == 10
+    assert {c.step for c in pool["comps"]} == {"exact", "year ±2"}
+    snapshot = [c.as_dict() for c in pool["comps"]]
+
+    # An 80k-mile car: the exact cars are all > 40% away → widens to year ±2
+    r = _value(snapshot, 80000)
+    assert r["step"] == "year ±2" and r["evidence"]["widening_step"] == "year ±2"
+    assert r["comp_count"] == 5
+    # A 150k-mile car: the exact cars are enough, the year-off cars are not used
+    r = _value(snapshot, 150000)
+    assert r["step"] == "exact" and r["comp_count"] == 5
+    assert r["evidence"]["ignored"]["a different year or mileage"] == 5
+    # Mileage unknown → exact (as the index row records)
+    assert _value(snapshot, None)["step"] == "exact"
+
+
+def test_widening_falls_back_to_widest_when_nothing_is_enough():
+    comps = [comp(i, 600000, year=2012, mileage=60000, engine_cc=1995) for i in range(2)]
+    comps.append(comp(5, 600000, year=2012, mileage=60000, engine_cc=2300))   # only at engine ±20%
+    snapshot = [c.as_dict() for c in _index_pool(comps)["comps"]]
+    r = _value(snapshot, 60000)
+    assert r["step"] == "engine ±20%" and r["comp_count"] == 3
+
+
+def test_hit_and_rebuild_value_identically():
+    """REBUILD values from the fresh snapshot; HIT from the JSON-stored copy of it."""
+    import json
+    comps = [comp(i, 600000 + i * 7000, year=2012 + (i % 3) - 1, mileage=50000 + i * 9000, engine_cc=1995)
+             for i in range(9)]
+    snapshot = [c.as_dict() for c in _index_pool(comps)["comps"]]
+    stored = json.loads(json.dumps(snapshot))
+    for miles in (None, 50000, 90000, 140000):
+        a, b = _value(snapshot, miles), _value(stored, miles)
+        assert (a["median_value_pence"], a["comp_count"], a["step"]) == \
+            (b["median_value_pence"], b["comp_count"], b["step"])
+
+
+def test_old_untagged_snapshot_uses_stored_step():
+    snapshot = [comp(i, 600000, mileage=80000).as_dict() for i in range(3)]
+    for d in snapshot:
+        d.pop("step")
+    r = _value(snapshot, 80000, stored_step="year ±2")
+    assert r["step"] == "year ±2" and r["evidence"]["widening_step"] == "year ±2" and r["comp_count"] == 3
+
+
+# ── market_valuator: thin rows, failed eBay searches, savepoints ──────────────
+
+class _FakeSavepoint:
+    def __init__(self, log):
+        self.log = log
+
+    async def __aenter__(self):
+        self.log.append("savepoint")
+        return self
+
+    async def __aexit__(self, exc_type, exc, tb):
+        self.log.append("rollback" if exc_type else "release")
+        return False
+
+
+class _FakeSession:
+    """Records statements; `row` is what a SELECT returns; `fail` makes execute raise."""
+
+    def __init__(self, row=None, fail=False):
+        self.row, self.fail, self.log, self.statements = row, fail, [], []
+
+    def begin_nested(self):
+        return _FakeSavepoint(self.log)
+
+    async def execute(self, stmt):
+        self.statements.append(stmt)
+        if self.fail:
+            raise RuntimeError("db error")
+        row = self.row
+
+        class _Result:
+            def scalar_one_or_none(self):
+                return row
+        return _Result()
+
+
+def _index_row(comp_count, days_old=1):
+    from datetime import datetime, timedelta
+    from types import SimpleNamespace
+    return SimpleNamespace(comp_count=comp_count, refreshed_at=datetime.utcnow() - timedelta(days=days_old))
+
+
+@pytest.mark.asyncio
+async def test_thin_index_row_is_not_a_hit():
+    from app.services import market_valuator as mv
+    assert await mv._fresh_index_row(_FakeSession(row=_index_row(5)), "k") is not None
+    assert await mv._fresh_index_row(_FakeSession(row=_index_row(4)), "k") is None
+    assert await mv._fresh_index_row(_FakeSession(row=_index_row(0)), "k") is None
+    assert await mv._fresh_index_row(_FakeSession(row=_index_row(12, days_old=31)), "k") is None
+
+
+@pytest.mark.asyncio
+async def test_index_lookup_failure_rolls_back_a_savepoint_only():
+    from app.services import market_valuator as mv
+    session = _FakeSession(fail=True)
+    assert await mv._fresh_index_row(session, "k") is None
+    assert session.log == ["savepoint", "rollback"]
+
+
+def _vehicle():
+    import uuid
+    from types import SimpleNamespace
+    return SimpleNamespace(make="BMW", model="1 Series", year=2012, trim=None, fuel_type="diesel",
+                           engine_cc=1995, mileage=80000, listing_id=uuid.uuid4())
+
+
+async def _rebuild(monkeypatch, session, ebay_raises):
+    from app.services import market_valuator as mv
+
+    class _Adapter:
+        async def search_sold(self, *a):
+            if ebay_raises:
+                raise RuntimeError("eBay down")
+            return []
+
+    async def _no_details(*a, **k):
+        return set()
+
+    async def _linkup(*a, **k):
+        return [comp(i, 600000, engine_cc=1995) for i in range(6)]
+
+    async def _no_upsert(*a, **k):
+        return None
+
+    monkeypatch.setattr(mv, "get_sold_adapter", lambda: _Adapter())
+    monkeypatch.setattr(mv, "_add_vehicle_details", _no_details)
+    monkeypatch.setattr(mv, "_linkup_comparables", _linkup)
+    monkeypatch.setattr(mv, "_upsert_comparables", _no_upsert)
+    return await mv._rebuild_index(session, "k", SUBJECT, None, _vehicle())
+
+
+def _index_writes(session):
+    return [s for s in session.statements if "valuation_index" in str(s)]
+
+
+@pytest.mark.asyncio
+async def test_failed_ebay_search_does_not_write_the_index(monkeypatch):
+    session = _FakeSession()
+    snapshot, _ignored, step, _now = await _rebuild(monkeypatch, session, ebay_raises=True)
+    assert len(snapshot) == 6 and step == "exact"     # this car is still valued from LinkUp
+    assert _index_writes(session) == []
+
+    session = _FakeSession()
+    await _rebuild(monkeypatch, session, ebay_raises=False)
+    assert len(_index_writes(session)) == 1
+
+
+@pytest.mark.asyncio
+async def test_index_upsert_failure_is_contained_in_a_savepoint(monkeypatch):
+    session = _FakeSession(fail=True)
+    snapshot, *_ = await _rebuild(monkeypatch, session, ebay_raises=False)
+    assert len(snapshot) == 6
+    # comparable_listings upsert (stubbed, succeeds) + index upsert (fails, rolled back)
+    assert session.log == ["savepoint", "release", "savepoint", "rollback"]

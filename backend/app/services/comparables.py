@@ -5,12 +5,15 @@ Turns raw comparable listings (eBay Browse results, LinkUp search results) into
 one honest market value. Every computation lives here, as pure functions: the
 external APIs only supply raw listings.
 
-Pipeline:  raw results → Comparable → clean_with_widening() → (valuation_index snapshot)
-           → value_from_snapshot(): nearest-mileage pick → combine_valuation()
+Pipeline:  raw results → Comparable → clean_for_index() → (valuation_index snapshot)
+           → value_from_snapshot(): widening step + nearest-mileage pick → combine_valuation()
 
 TASK_042 W1: every comparable carries a spec (variant, engine, fuel, transmission,
 performance flag — services/equivalents.py) and must match the subject's spec;
 when fewer than MIN_MATCHED match, the rules widen: exact → year ±2 → engine ±20%.
+The index snapshot holds the widest step's cars, each tagged with the narrowest step it
+qualifies for; the step is chosen per car at valuation time, AFTER its mileage filter,
+so a high- or low-mileage car widens when the nearby-mileage pool is too thin.
 
 These are ASKING prices of cars currently for sale, not sold prices. The valuation
 converts them to an expected sale price with settings.ask_to_sale_factor.
@@ -81,6 +84,7 @@ class Comparable:
     variant: str | None = None
     performance: bool = False
     origin: str | None = None   # "ebay" | "linkup" — which search found it
+    step: str | None = None     # narrowest widening step it qualifies for (index snapshots)
 
     def as_dict(self) -> dict:
         d = asdict(self)
@@ -259,6 +263,72 @@ def clean_with_widening(
     return result
 
 
+def _url_key(c: Comparable) -> str:
+    return c.url.split("?")[0]
+
+
+def _step_index(step: str | None) -> int:
+    """Position of a widening step; untagged (pre-fix snapshots) qualifies at every step."""
+    if step is None:
+        return 0
+    for i, (name, _y, _e) in enumerate(WIDENING_STEPS):
+        if name == step:
+            return i
+    return len(WIDENING_STEPS) - 1
+
+
+def _pick_step(
+    comps: list[Comparable],
+    mileage: int | None,
+    max_n: int,
+) -> tuple[int, list[Comparable], dict[str, int]]:
+    """
+    The narrowest widening step whose tagged comparables leave ≥ MIN_MATCHED cars after
+    the mileage filter (nearest_mileage), else the widest.
+    Returns (step index, picked cars, mileage-ignored counts).
+    """
+    picked: list[Comparable] = []
+    ignored: dict[str, int] = {}
+    for i in range(len(WIDENING_STEPS)):
+        pool = [c for c in comps if _step_index(c.step) <= i]
+        picked, ignored = nearest_mileage(pool, mileage, max_n)
+        if len({_url_key(c) for c in picked}) >= MIN_MATCHED:
+            return i, picked, ignored
+    return len(WIDENING_STEPS) - 1, picked, ignored
+
+
+def clean_for_index(
+    ebay: list[Comparable],
+    linkup: list[Comparable],
+    *,
+    subject: Spec | None,
+    self_item_number: str | None,
+    self_url: str | None,
+    year: int | None,
+) -> dict:
+    """
+    The valuation_index pool of an equivalent: clean_comparables() at the WIDEST step
+    (no mileage rule — the index serves every mileage), each car tagged (`step`) with the
+    narrowest step whose cleaning keeps it. Returns {"comps", "ignored", "step"}, where
+    "step" is the step a car of unknown mileage would use.
+    """
+    first_step: dict[str, str] = {}
+    widest: list[Comparable] = []
+    widest_ignored: dict[str, int] = {}
+    for step, year_tol, engine_tol in WIDENING_STEPS:
+        kwargs = dict(self_item_number=self_item_number, self_url=self_url, year=year, mileage=None,
+                      subject=subject, year_tolerance=year_tol, engine_tolerance=engine_tol)
+        e_used, e_ign = clean_comparables(ebay, **kwargs)
+        l_used, l_ign = clean_comparables(linkup, **kwargs)
+        for c in e_used + l_used:
+            first_step.setdefault(_url_key(c), step)
+        widest, widest_ignored = e_used + l_used, merge_ignored(e_ign, l_ign)
+    for c in widest:
+        c.step = first_step[_url_key(c)]
+    i, _picked, _ign = _pick_step(widest, None, len(widest))
+    return {"comps": widest, "ignored": widest_ignored, "step": WIDENING_STEPS[i][0]}
+
+
 def merge_ignored(*dicts: dict[str, int]) -> dict[str, int]:
     out: dict[str, int] = {}
     for d in dicts:
@@ -296,10 +366,15 @@ def value_from_snapshot(
     factor: float,
     max_n: int,
     extra_evidence: dict | None = None,
+    stored_step: str | None = None,
 ) -> dict:
     """
     One valuation from a valuation_index snapshot (the equivalent's clean comparables):
-    drop this car itself, pick the nearest-mileage cars, combine. Makes no API calls.
+    drop this car itself, choose the narrowest widening step that leaves ≥ MIN_MATCHED
+    cars within this car's mileage range (_pick_step), pick the nearest-mileage cars,
+    combine. Makes no API calls. Snapshots written before the cars were tagged with a
+    step use all their cars and `stored_step`. The step used is returned in
+    result["step"] and evidence["widening_step"].
     `snapshot_ignored` uses reason keys (IGNORED_LABELS), not plain-English labels.
     """
     ignored = dict(snapshot_ignored or {})
@@ -309,12 +384,25 @@ def value_from_snapshot(
             ignored["self"] = ignored.get("self", 0) + 1
             continue
         kept.append(c)
-    picked, mileage_ignored = nearest_mileage(kept, mileage, max_n)
+    if any(c.step for c in kept):
+        i, picked, mileage_ignored = _pick_step(kept, mileage, max_n)
+        step = WIDENING_STEPS[i][0]
+        for c in kept:
+            if _step_index(c.step) > i:
+                # Needed a wider step than the one used: a year further out, or a bigger engine gap
+                reason = "mismatch" if c.step == "year ±2" else "spec"
+                ignored[reason] = ignored.get(reason, 0) + 1
+    else:
+        step = stored_step
+        picked, mileage_ignored = nearest_mileage(kept, mileage, max_n)
     ignored = merge_ignored(ignored, mileage_ignored)
     ebay = [c for c in picked if _origin(c) == "ebay"]
     linkup = [c for c in picked if _origin(c) != "ebay"]
     result = combine_valuation(ebay, linkup, ignored, factor)
     result["evidence"].update(extra_evidence or {})
+    if step is not None:
+        result["evidence"]["widening_step"] = step
+    result["step"] = step
     return result
 
 

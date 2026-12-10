@@ -46,6 +46,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DROP INDEX IF EXISTS ix_valuation_index_make_model_year")
-    for col in ("details_fetched_at", "performance", "variant", "transmission", "fuel", "engine_cc"):
-        op.execute(f"ALTER TABLE comparable_listings DROP COLUMN IF EXISTS {col}")
+    # Intentionally a no-op: CLAUDE.md migration rules forbid dropping columns without
+    # explicit written approval. The new table and nullable columns are harmless to 016 code.
+    pass

@@ -14,8 +14,8 @@ The variant is a model code (120d, 320d, C220d, TDI, EcoBoost, GTI…). Performa
 versions (BMW M cars, Audi S/RS, AMG, Ford ST/RS, VW GTI/R, Type R, VXR, Cupra,
 Renault RS, Peugeot GTi, Mini JCW / Cooper S…) carry a separate flag, and a
 comparable's flag must match the subject's. Trim names that only borrow the badge
-("M Sport", "S line", "ST-Line", "R-Line", "AMG Line", "RS Line", "N Line", "GT Line")
-are NOT performance cars.
+("M Sport", "S line", "ST-Line", "R-Line", "AMG Line", "AMG Sport", "RS Line", "N Line",
+"GT Line") are NOT performance cars.
 """
 import re
 from dataclasses import asdict, dataclass
@@ -31,7 +31,7 @@ _MAKE_CANON = {
 # Engine technology codes → display form. Matched whole-word, case-insensitive.
 _TECH_CODES = {
     "tdi": "TDI", "tsi": "TSI", "tfsi": "TFSI", "fsi": "FSI", "gtd": "GTD", "ecoboost": "EcoBoost",
-    "ecoblue": "EcoBlue", "tdci": "TDCi", "hdi": "HDi", "bluehdi": "BlueHDi", "e-hdi": "e-HDi",
+    "ecoblue": "EcoBlue", "tdci": "TDCi", "hdi": "HDi", "bluehdi": "BlueHDi", "e-hdi": "HDi",
     "puretech": "PureTech", "dci": "dCi", "tce": "TCe", "cdti": "CDTi", "cdi": "CDI", "crdi": "CRDi",
     "d-4d": "D-4D", "d4d": "D-4D", "vvt-i": "VVT-i", "vtec": "VTEC", "i-vtec": "i-VTEC",
     "i-dtec": "i-DTEC", "skyactiv-g": "Skyactiv-G", "skyactiv-d": "Skyactiv-D", "jtd": "JTD",
@@ -43,6 +43,9 @@ _TECH_RE = re.compile(
     r"(?<![\w-])(" + "|".join(re.escape(k) for k in sorted(_TECH_CODES, key=len, reverse=True)) + r")(?![\w-])",
     re.IGNORECASE,
 )
+# Codes that name the version more precisely than other codes in the same title win
+# whatever the word order: "Golf 2.0 TDI GTD" is a GTD, "1.6 HDi BlueHDi" a BlueHDi.
+_PRIORITY_TECH = ("gtd", "bluehdi", "e-hdi")
 
 # BMW model codes: 116d, 120d, 320i, 330e, 520d, 335is, M135i … (suffix letter required)
 _BMW_CODE_RE = re.compile(r"\b(m?[1-8]\d{2})\s?(d|i|e|is|sd|ci|td|tds)\b", re.IGNORECASE)
@@ -73,7 +76,7 @@ _PERFORMANCE: dict[str, list[tuple[str, str | None]]] = {
     ],
     "mercedes-benz": [
         (r"\b(a|c|e|s|cla|cls|gla|glc|gle|g|sl|slk|ml|cl|clk)\s?(35|43|45|55|63|65)\b", None),
-        (r"\bamg\b" + _NOT_LINE, "AMG"),
+        (r"\bamg\b(?![- ]?(line|sport)\b)", "AMG"),   # "AMG Line" / "AMG Sport" are trims
     ],
     "ford": [
         (r"\bst(?:-?[123])?\b" + _NOT_LINE, "ST"),
@@ -109,9 +112,13 @@ _PERFORMANCE_RE = {
     make: [(re.compile(p, re.IGNORECASE), label) for p, label in pats] for make, pats in _PERFORMANCE.items()
 }
 
-# Engine size in a title: "1.6 TDI", "2.0L", "1.0 EcoBoost", "1998cc"
-_LITRES_RE = re.compile(r"(?<![\d.£$])([0-7]\.\d)\s?(?:l\b|litre|liter|ltr)?(?![\d.])", re.IGNORECASE)
+# Engine size in a title: "1.6 TDI", "2.0L", "1.0 EcoBoost", "1998cc", "1,995 cc".
+# "Mk3.5" / "Mk 7.5" are generations, not litres.
+_LITRES_RE = re.compile(r"(?<![\d.£$])(?<!mk)(?<!mk )([0-7]\.\d)\s?(?:l\b|litre|liter|ltr)?(?![\d.])",
+                        re.IGNORECASE)
+_LITRES_MIN, _LITRES_MAX = 0.6, 6.5
 _CC_RE = re.compile(r"\b(\d{3,4})\s?cc\b", re.IGNORECASE)
+_THOUSANDS_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 
 
 @dataclass
@@ -204,9 +211,9 @@ def performance_marker(make: str | None, text: str) -> str | None:
 
 
 def _display_perf(raw: str) -> str:
-    """'m135i' → 'M135i', 'rs3' → 'RS3', 'c63' → 'C63'."""
+    """'m135i' → 'M135i', 'rs3' → 'RS3', 'c63' → 'C63', '330e' → '330e'."""
     s = re.sub(r"\s+", "", raw)
-    return s[:-1].upper() + s[-1] if s[-1:] in ("i", "d") and len(s) > 2 else s.upper()
+    return s[:-1].upper() + s[-1].lower() if s[-1:].lower() in ("i", "d", "e") and len(s) > 2 else s.upper()
 
 
 def variant_of(make: str | None, text: str) -> str | None:
@@ -233,9 +240,10 @@ def variant_of(make: str | None, text: str) -> str | None:
     perf = _performance_raw(mk, text)
     if perf:
         return perf
-    m = _TECH_RE.search(text)
-    if m:
-        return _TECH_CODES[m.group(1).lower()]
+    codes = [m.group(1).lower() for m in _TECH_RE.finditer(text)]
+    if codes:
+        code = next((c for c in codes if c in _PRIORITY_TECH), codes[0])
+        return _TECH_CODES[code]
     return None
 
 
@@ -248,16 +256,18 @@ def _performance_raw(mk: str | None, text: str) -> str | None:
 
 
 def engine_cc_from_text(text: str) -> int | None:
-    """'1.6 TDI' → 1600, '1998cc' → 1998; None when absent or implausible."""
+    """
+    '1.6 TDI' → 1600, '1998cc' / '1,998 cc' → 1998; None when absent or implausible.
+    The first plausible litre figure wins ('Golf 7.5 1.6 TDI' → 1600).
+    """
     if not text:
         return None
-    m = _CC_RE.search(text)
+    m = _CC_RE.search(_THOUSANDS_RE.sub("", text))
     if m and 600 <= int(m.group(1)) <= 7000:
         return int(m.group(1))
-    m = _LITRES_RE.search(text)
-    if m:
+    for m in _LITRES_RE.finditer(text):
         litres = float(m.group(1))
-        if 0.6 <= litres <= 7.0:
+        if _LITRES_MIN <= litres <= _LITRES_MAX:
             return int(round(litres * 1000))
     return None
 
@@ -376,12 +386,14 @@ def engine_litres(engine_cc: int | None) -> str | None:
 
 def equivalent_key(spec: Spec) -> str:
     """
-    make|model|variant|litres|fuel|transmission|year — unknown parts are '?'.
-    e.g. 'bmw|1 series|120d|2.0|diesel|manual|2012'
+    make|model|variant|litres|fuel|transmission|year|perf-or-std — unknown parts are '?'.
+    e.g. 'bmw|1 series|120d|2.0|diesel|manual|2012|std'. A performance car and a standard
+    car never share a key (and so never share a valuation_index row).
     """
     parts = [
         spec.make, spec.model, (spec.variant or "").lower() or None, engine_litres(spec.engine_cc),
         spec.fuel, spec.transmission, str(spec.year) if spec.year else None,
+        "perf" if spec.performance else "std",
     ]
     return "|".join(p if p else "?" for p in parts)
 

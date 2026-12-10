@@ -175,8 +175,8 @@ class _HTMLStripper(HTMLParser):
 
 
 def _parse_engine_cc(value: str) -> int | None:
-    """Convert engine size strings like '1998cc' or '2.0L' to integer cc."""
-    value = value.strip()
+    """Convert engine size strings like '1998cc', '1,998 cc' or '2.0L' to integer cc."""
+    value = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", value.strip())   # "1,995 cc" → "1995 cc"
     # Match patterns like "1998cc", "1998 cc", "1998 CC"
     m = re.search(r"(\d+)\s*cc", value, re.IGNORECASE)
     if m:
