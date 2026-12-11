@@ -212,6 +212,8 @@ class _Index:
             self.model_excludes.append(excl)
             make_codes.append(codes)
         self.make_re = _phrase_re(make_phrases)
+        self.all_model_phrases = {p: sorted(o) for p, o in global_model.items()}
+        self.all_model_re = _phrase_re(self.all_model_phrases)
         self.make_phrases = make_phrases
         # make inference from a model alias: unique make, not an ordinary English word
         infer: dict[str, tuple[int, int] | None] = {}
@@ -603,25 +605,54 @@ def decode(title: str | None, specifics: dict | list | None = None, make_hint: s
 
 def _decode_make(idx: _Index, spec: dict, title_n: str, sp_model_n: str, hint_n: str,
                  make_hint: str | None) -> tuple[int | None, str | None]:
+    """
+    The make named in the specifics, else the title, else the hint. With several make
+    words, a make whose model also decodes (its excludes honoured) wins, then the earliest
+    word: "BMW Mini Cooper" → MINI, "Fiat 500 Abarth 595" → Abarth, "SEAT Leon Cupra" →
+    SEAT. A make word right after another make's model that has it as a trim is that
+    trim, not the make: "Leon Cupra 290" → SEAT.
+    """
     sp_make = _get(spec, "make", "manufacturer", "brand")
+    model_texts = (sp_model_n, title_n, hint_n)
     for text in (idx.text(sp_make) if sp_make else "", title_n, idx.text(make_hint) if make_hint else ""):
         if not text:
             continue
         matches = _drop_contained(_find(idx.make_re, idx.make_phrases, text))
         if not matches:
             continue
-        model_texts = (sp_model_n, title_n, hint_n)
         best = None
         for m in matches:
             for mk in m.owners:
-                has_model = any(idx.model_res[mk] is not None and idx.model_res[mk].search(t)
-                                for t in model_texts if t)
+                has_model = _decode_model(idx, mk, model_texts)[0] is not None
                 key = (has_model, -m.start, len(m.text))
                 if best is None or key > best[0]:
                     best = (key, mk, m.text)
+        if best and text is title_n and not sp_make:
+            other = _make_word_is_trim(idx, text, matches)
+            if other is not None:
+                return other
         if best:
             return best[1], best[2]
     return None, None
+
+
+def _make_word_is_trim(idx: _Index, text: str, make_matches: list[_Match]) -> tuple[int, str] | None:
+    """('leon cupra') → SEAT when the only make words follow a SEAT model whose trims
+    include them, and no make word comes before that model."""
+    if idx.all_model_re is None:
+        return None
+    first_make = min(m.start for m in make_matches)
+    make_words = {m.text for m in make_matches}
+    for mm in _find(idx.all_model_re, idx.all_model_phrases, text):
+        if mm.start > first_make:
+            break
+        for mi, oi in mm.owners:
+            if mi in {o for m in make_matches for o in m.owners}:
+                continue
+            cm = idx.model_index(mi, oi)
+            if any(w in cm.trim_phrases for w in make_words):
+                return mi, f"{idx.makes[mi].name} (from {mm.text})"
+    return None
 
 
 def _infer_make_model(idx: _Index, texts) -> tuple[int | None, int | None, str | None]:
@@ -659,7 +690,8 @@ def _decode_model(idx: _Index, mi: int, texts) -> tuple[int | None, str | None]:
             def explains(c):
                 cm = idx.model_index(mi, c[0])
                 return any(o[1].text in cm.trim_phrases for o in cands if o[0] != c[0] and o[1] is not c[1])
-            best = max(cands, key=lambda c: (explains(c), eff.get(c[1].text, len(c[1].text)), -c[1].start))
+            best = max(cands, key=lambda c: (not _YEAR_RE.fullmatch(c[1].text), explains(c),
+                                             eff.get(c[1].text, len(c[1].text)), -c[1].start))
         else:
             best = max(cands, key=lambda c: (eff.get(c[1].text, len(c[1].text)), -c[1].start))
         return best[0], best[1].text
@@ -774,7 +806,8 @@ def _decode_within_model(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, ti
     trims = model.trims
 
     # spans of the title taken by model / trim / engine words (years inside them are not years)
-    taken: list[tuple[int, int]] = [(m.start, m.end) for m in _find(idx.model_res[mi], idx.model_phrases[mi], title_n)]
+    taken: list[tuple[int, int]] = [(m.start, m.end) for m in _find(idx.model_res[mi], idx.model_phrases[mi], title_n)
+                                    if oi in m.owners]
 
     # year
     year = _spec_year(_get(spec, "year", "registration year", "year of manufacture", "model year",
@@ -902,6 +935,9 @@ def _decode_within_model(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, ti
             ev["generation"] = f"year {year}"
         else:
             ident.generation_candidates = tuple(cands)
+    elif gen is None and not year and len(gens) == 1:
+        gen = gens[0].slug
+        ev["generation"] = "only generation"
     elif gen is None and not year and trim is not None:
         tg = {g for t in trims if t.slug == trim.slug for g in t.generations} \
             if all(t.generations for t in trims if t.slug == trim.slug) else set()

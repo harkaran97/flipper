@@ -105,8 +105,9 @@ _MB_ALT = {"kompressor": ("k", "kompresser", "komp"), "bluetec": ("cdi",)}
 
 def _mb(code, cc, ps, years=None, alt=(), extra=()) -> Engine:
     """Mercedes model code engine: 'C220 CDI' → 'c220 cdi', 'c 220 cdi', 'c220cdi', 'c220'…"""
-    p, num, suf = re.fullmatch(r"([A-Z]+)\s?(\d{2,3})\s?([A-Za-z]*)", code).groups()
-    p, suf = p.lower(), suf.lower()
+    p, num, suf = re.fullmatch(r"([A-Z]+)\s?(\d{2,3})\s?([A-Za-z ]*)", code).groups()
+    p, suf = p.lower(), suf.lower().strip()
+    fuel = "hybrid" if "hybrid" in suf else _MB_FUEL[suf]
     bases = [f"{p}{num}", f"{p} {num}"]
     al = []
     for s in (suf,) + tuple(_MB_ALT.get(suf, ())) + tuple(alt):
@@ -114,7 +115,7 @@ def _mb(code, cc, ps, years=None, alt=(), extra=()) -> Engine:
             for b in bases:
                 al += [f"{b}{s}", f"{b} {s}"]
     al += bases
-    return Engine(code, cc, _MB_FUEL[suf], ps, aliases=_uniq(al + list(extra)), years=years)
+    return Engine(code, cc, fuel, ps, aliases=_uniq(al + list(extra)), years=years)
 
 
 def _van(prefix, code, cc, ps, years=None, fuel="diesel", suffix="cdi") -> Engine:
@@ -1327,3 +1328,569 @@ MINI_CLASSIC = Model(
 
 MINI_MODELS = (MINI_HATCH, MINI_CONVERTIBLE, MINI_COUNTRYMAN, MINI_CLUBMAN, MINI_PACEMAN, MINI_COUPE,
                MINI_ROADSTER, MINI_ACEMAN, MINI_CLUBVAN, MINI_CLASSIC)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Mercedes-Benz
+# ═════════════════════════════════════════════════════════════════════════════
+
+_AMG_STYLE = ("amg line", "amg sport", "amg styling", "amg pack", "amg kit", "amg bodykit", "amg body kit",
+              "amg wheels", "amg alloys", "amg premium", "engineered by amg", "amg night edition")
+
+_MB_STD_TRIMS = (
+    _std("Classic", "classic", ("classic",), tier=1, excludes=("classic se",)),
+    _std("Classic SE", "classic-se", ("classic se",), tier=2),
+    _std("SE", "se", ("se",), tier=2, excludes=("se executive", "classic se", "executive se")),
+    _std("SE Executive", "se-executive", ("se executive", "executive se", "se exec"), tier=3),
+    _std("Urban", "urban", ("urban",), tier=2),
+    _std("Progressive", "progressive", ("progressive", "progressive line"), tier=2),
+    _std("Executive", "executive", ("executive", "exec"), tier=3,
+         excludes=("se executive", "executive se", "amg line executive", "sport executive")),
+    _std("Sport Executive", "sport-executive", ("sport executive", "sport exec"), tier=3),
+    _std("Elegance", "elegance", ("elegance",), tier=3),
+    _std("Avantgarde", "avantgarde", ("avantgarde", "avant garde", "avantgard"), tier=3),
+    _std("Sport", "sport", ("sport", "sport edition"), tier=3,
+         excludes=("amg sport", "sport executive", "sports tourer")),
+    _std("Exclusive", "exclusive", ("exclusive", "exclusive edition", "exclusive line"), tier=3),
+    _std("Designo", "designo", ("designo",), tier=3),
+    _std("Premium", "premium", ("premium", "premium plus"), tier=3, excludes=("amg line premium",)),
+    _std("AMG Sport", "amg-sport", ("amg sport", "amg sports", "sport amg"), tier=4),
+    _std("AMG Line", "amg-line", ("amg line", "amg-line", "amg styling"), tier=4),
+    _std("AMG Line Executive", "amg-line-executive", ("amg line executive", "amg line exec"), tier=4),
+    _std("AMG Line Premium", "amg-line-premium", ("amg line premium", "amg premium"), tier=4,
+         excludes=("amg line premium plus", "premium plus")),
+    _std("AMG Line Premium Plus", "amg-line-premium-plus", ("amg line premium plus", "amg premium plus"), tier=4),
+    _std("Night Edition", "night-edition", ("night edition", "amg line night edition", "amg night edition",
+                                             "night edition premium", "night edition premium plus"), tier=4),
+    _std("Engineered by AMG", "engineered-by-amg", ("engineered by amg", "a250 sport", "cla250 sport"), tier=4,
+         performance="warm"),
+    _std("Edition 1", "edition-1", ("edition 1", "edition one", "edition1"), tier=4),
+)
+
+
+def _amg(prefix, num, performance, engines, gens, s=False, has_s=False, name=None, slug=None,
+         extra=(), excludes=()) -> Trim:
+    """Mercedes-AMG trim: 'C', '63' → 'C63 AMG' (aliases 'c63', 'c63 amg', 'mercedes amg c63'…)."""
+    p = prefix.lower()
+    code = f"{p}{num}"
+    if s:
+        al = (f"{code} s", f"{code}s", f"{code} amg s", f"{code} s amg", f"mercedes amg {code} s",
+              f"amg {code} s", f"{code} s e performance")
+        nm, sl = name or f"{prefix}{num} S AMG", slug or f"{code}-s-amg"
+    else:
+        al = (code, f"{code} amg", f"{code}amg", f"mercedes amg {code}", f"amg {code}")
+        nm, sl = name or f"{prefix}{num} AMG", slug or f"{code}-amg"
+    excl = tuple(excludes)
+    if has_s:
+        excl += (f"{code} s", f"{code}s", f"{code} amg s", f"{code} s amg")
+    return _perf(nm, sl, al + tuple(extra), performance, engines, generations=gens, excludes=excl)
+
+
+def _mb_model(name, slug, aliases, generations, perf_trims, body, segment, excludes=(), std=None) -> Model:
+    return Model(name=name, slug=slug, aliases=_uniq(aliases), generations=tuple(generations),
+                 trims=tuple(perf_trims) + (std if std is not None else _MB_STD_TRIMS), body_types=tuple(body),
+                 segment=segment, excludes=_uniq(excludes))
+
+
+def _cls(letter: str) -> tuple[str, ...]:
+    """Model aliases for a '<letter>-Class' name."""
+    l = letter.lower()
+    return (f"{l} class", f"{l}-class", f"{l}class", f"{l} klasse", f"{l} clas")
+
+
+# ── A / B / C / E / S ─────────────────────────────────────────────────────────
+
+A_CLASS = _mb_model(
+    "A-Class", "a-class", _cls("A"),
+    (
+        _gen("w168", "W168", (1998, 2004), ("w168", "v168"), facelift=2001, engines=(
+            _mb("A140", 1397, 82, (1998, 2004)), _mb("A160", 1598, 102, (1998, 2004)),
+            _mb("A190", 1898, 125, (1999, 2004)), _mb("A210", 2084, 140, (2002, 2004), extra=("a210 evolution",)),
+            _mb("A160 CDI", 1689, 75, (1999, 2004)), _mb("A170 CDI", 1689, 95, (1998, 2004)))),
+        _gen("w169", "W169", (2004, 2012), ("w169",), facelift=2008, engines=(
+            _mb("A150", 1498, 95, (2004, 2012)), _mb("A170", 1699, 116, (2004, 2012)),
+            _mb("A200", 2034, 136, (2004, 2012)), _mb("A200 Turbo", 2034, 193, (2005, 2012)),
+            _mb("A160 CDI", 1991, 82, (2004, 2012)), _mb("A180 CDI", 1991, 109, (2004, 2012)),
+            _mb("A200 CDI", 1991, 140, (2004, 2012)))),
+        _gen("w176", "W176", (2012, 2018), ("w176",), facelift=2015, engines=(
+            _mb("A160", 1595, 102, (2015, 2018)), _mb("A180", 1595, 122, (2012, 2018)),
+            _mb("A200", 1595, 156, (2012, 2018)), _mb("A220", 1991, 184, (2015, 2018)),
+            _mb("A250", 1991, 218, (2012, 2018)), _mb("A160d", 1461, 90, (2015, 2018), alt=("cdi",)),
+            _mb("A180d", 1461, 109, (2012, 2018), alt=("cdi",)),
+            _mb("A200d", 2143, 136, (2012, 2018), alt=("cdi",)),
+            _mb("A220d", 2143, 177, (2012, 2018), alt=("cdi",)))),
+        _gen("w177", "W177", (2018, 2027), ("w177", "v177"), facelift=2023, engines=(
+            _mb("A180", 1332, 136, (2018, 2023)), _mb("A200", 1332, 163, (2018, 2027)),
+            _mb("A220", 1991, 190, (2019, 2023)), _mb("A250", 1991, 224, (2018, 2027)),
+            _mb("A250e", 1332, 218, (2019, 2027)), _mb("A180d", 1461, 116, (2018, 2023)),
+            _mb("A200d", 1950, 150, (2018, 2027)), _mb("A220d", 1950, 190, (2019, 2023)))),
+    ),
+    (
+        _amg("A", "35", "hot", (_e("A35 2.0", 1991, "petrol", 306, (2018, 2027)),), ("w177",)),
+        _amg("A", "45", "super", (
+            _e("A45 2.0 W176", 1991, "petrol", 381, (2013, 2018)),
+            _e("A45 2.0 W177", 1991, "petrol", 387, (2019, 2027))), ("w176", "w177"), has_s=True),
+        _amg("A", "45", "super", (_e("A45 S 2.0", 1991, "petrol", 421, (2019, 2027)),), ("w177",), s=True),
+    ),
+    ("hatchback", "saloon"), "small-family",
+)
+
+B_CLASS = _mb_model(
+    "B-Class", "b-class", _cls("B"),
+    (
+        _gen("w245", "W245", (2005, 2011), ("w245",), facelift=2008, engines=(
+            _mb("B150", 1498, 95, (2005, 2011)), _mb("B160", 1498, 95, (2008, 2011)),
+            _mb("B170", 1699, 116, (2005, 2011)), _mb("B180", 1699, 116, (2008, 2011)),
+            _mb("B200", 2034, 136, (2005, 2011)), _mb("B200 Turbo", 2034, 193, (2005, 2011)),
+            _mb("B180 CDI", 1991, 109, (2005, 2011)), _mb("B200 CDI", 1991, 140, (2005, 2011)))),
+        _gen("w246", "W246", (2012, 2018), ("w246",), facelift=2015, engines=(
+            _mb("B180", 1595, 122, (2012, 2018)), _mb("B200", 1595, 156, (2012, 2018)),
+            _mb("B220", 1991, 184, (2015, 2018)), _mb("B250", 1991, 211, (2012, 2018)),
+            _mb("B160d", 1461, 90, (2015, 2018), alt=("cdi",)), _mb("B180d", 1461, 109, (2012, 2018), alt=("cdi",)),
+            _mb("B200d", 2143, 136, (2012, 2018), alt=("cdi",)), _mb("B220d", 2143, 177, (2012, 2018), alt=("cdi",)),
+            _ev("B250e", 179, (2015, 2017), ("b250 e", "electric drive", "b class electric")))),
+        _gen("w247", "W247", (2019, 2027), ("w247",), facelift=2022, engines=(
+            _mb("B180", 1332, 136, (2019, 2027)), _mb("B200", 1332, 163, (2019, 2027)),
+            _mb("B250e", 1332, 218, (2020, 2027)), _mb("B180d", 1461, 116, (2019, 2022)),
+            _mb("B200d", 1950, 150, (2019, 2027)), _mb("B220d", 1950, 190, (2019, 2022)))),
+    ),
+    (), ("mpv", "hatchback"), "mpv",
+)
+
+C_CLASS = _mb_model(
+    "C-Class", "c-class", _cls("C") + ("c class coupe", "c class estate", "sports coupe", "sportscoupe"),
+    (
+        _gen("w202", "W202", (1994, 2000), ("w202", "s202"), facelift=1997, engines=(
+            _mb("C180", 1799, 122, (1994, 2000)), _mb("C200", 1998, 136, (1994, 2000)),
+            _mb("C230 Kompressor", 2295, 193, (1997, 2000)), _mb("C240", 2398, 170, (1997, 2000)),
+            _mb("C280", 2799, 197, (1994, 2000)), _mb("C220 CDI", 2151, 125, (1997, 2000)),
+            _mb("C250 TD", 2497, 150, (1995, 2000), alt=("turbodiesel", "diesel")))),
+        _gen("w203", "W203", (2000, 2007), ("w203", "s203", "cl203"), facelift=2004, engines=(
+            _mb("C180", 1998, 129, (2000, 2002)), _mb("C180 Kompressor", 1796, 143, (2002, 2007)),
+            _mb("C200 Kompressor", 1796, 163, (2000, 2007)), _mb("C230 Kompressor", 1796, 192, (2002, 2005)),
+            _mb("C230", 2496, 204, (2005, 2007)), _mb("C240", 2597, 170, (2000, 2005)),
+            _mb("C280", 2996, 231, (2005, 2007)), _mb("C320", 3199, 218, (2000, 2005)),
+            _mb("C350", 3498, 272, (2005, 2007)), _mb("C200 CDI", 2148, 122, (2000, 2007)),
+            _mb("C220 CDI", 2148, 150, (2000, 2007)), _mb("C270 CDI", 2685, 170, (2000, 2005)),
+            _mb("C320 CDI", 2987, 224, (2005, 2007)))),
+        _gen("w204", "W204", (2007, 2014), ("w204", "s204", "c204"), facelift=2011, engines=(
+            _mb("C180 Kompressor", 1796, 156, (2007, 2011), extra=("c180 blueefficiency",)),
+            _mb("C200 Kompressor", 1796, 184, (2007, 2011), alt=("cgi",)),
+            _mb("C250 CGI", 1796, 204, (2009, 2014)), _mb("C230", 2496, 204, (2007, 2009)),
+            _mb("C280", 2996, 231, (2007, 2009)), _mb("C300", 2996, 231, (2009, 2011)),
+            _mb("C350", 3498, 306, (2007, 2014), alt=("cgi",)),
+            _mb("C180 CDI", 2143, 120, (2011, 2014)), _mb("C200 CDI", 2143, 136, (2007, 2014)),
+            _mb("C220 CDI", 2143, 170, (2007, 2014), alt=("bluetec",)),
+            _mb("C250 CDI", 2143, 204, (2009, 2014), alt=("bluetec",)),
+            _mb("C320 CDI", 2987, 224, (2007, 2009)), _mb("C350 CDI", 2987, 265, (2009, 2014)))),
+        _gen("w205", "W205", (2014, 2021), ("w205", "s205", "c205", "a205"), facelift=2018, engines=(
+            _mb("C160", 1595, 129, (2016, 2018)), _mb("C180", 1595, 156, (2014, 2021)),
+            _mb("C200", 1991, 184, (2014, 2021)), _mb("C250", 1991, 211, (2014, 2018)),
+            _mb("C300", 1991, 258, (2015, 2021)), _mb("C350e", 1991, 279, (2015, 2018)),
+            _mb("C300e", 1991, 320, (2019, 2021)), _mb("C300h", 2143, 231, (2014, 2018), alt=("bluetec hybrid",)),
+            _mb("C200d", 1598, 160, (2014, 2021), alt=("bluetec",)),
+            _mb("C220d", 2143, 194, (2014, 2021), alt=("bluetec", "cdi")),
+            _mb("C250d", 2143, 204, (2014, 2018), alt=("bluetec",)), _mb("C300d", 1950, 245, (2018, 2021)),
+            _mb("C300de", 1950, 306, (2019, 2021)))),
+        _gen("w206", "W206", (2021, 2027), ("w206", "s206", "c206"), engines=(
+            _mb("C200", 1496, 204, (2021, 2027)), _mb("C300", 1999, 258, (2021, 2025)),
+            _mb("C300e", 1999, 313, (2022, 2027)), _mb("C220d", 1993, 200, (2021, 2027)),
+            _mb("C300d", 1993, 265, (2021, 2025)))),
+    ),
+    (
+        _amg("C", "30", "hot", (_e("C30 CDI AMG 3.0", 2950, "diesel", 231, (2002, 2004)),), ("w203",),
+             name="C30 CDI AMG", extra=("c30 cdi", "c30 cdi amg")),
+        _amg("C", "32", "super", (_e("C32 AMG 3.2 V6 Kompressor", 3199, "petrol", 354, (2001, 2004)),), ("w203",)),
+        _amg("C", "36", "hot", (_e("C36 AMG 3.6", 3606, "petrol", 280, (1994, 1997)),), ("w202",)),
+        _amg("C", "43", "hot", (
+            _e("C43 AMG 4.3 V8", 4266, "petrol", 306, (1997, 2000)),
+            _e("C43 AMG 3.0 V6", 2996, "petrol", 390, (2016, 2021)),
+            _e("C43 AMG 2.0", 1991, "petrol", 408, (2022, 2027))), ("w202", "w205", "w206"),
+             extra=("c450 amg", "c450", "c450 4matic")),
+        _amg("C", "55", "super", (_e("C55 AMG 5.4 V8", 5439, "petrol", 367, (2004, 2007)),), ("w203",)),
+        _amg("C", "63", "super", (
+            _e("C63 AMG 6.2 V8", 6208, "petrol", 457, (2008, 2014), ("m156", "6.2 v8")),
+            _e("C63 AMG 4.0 V8", 3982, "petrol", 476, (2015, 2021), ("m177", "4.0 v8"))),
+             ("w204", "w205"), has_s=True,
+             excludes=("black series", "edition 507", "507 edition", "c63 507", "dr800")),
+        _amg("C", "63", "super", (
+            _e("C63 S AMG 4.0 V8", 3982, "petrol", 510, (2015, 2021)),
+            _e("C63 S E Performance 2.0", 1991, "plugin-hybrid", 680, (2023, 2027), ("e performance",))),
+             ("w205", "w206"), s=True),
+        _perf("C63 AMG Black Series", "c63-black-series", ("c63 black series", "c63 amg black series", "black series"),
+              "super", (_e("C63 Black Series 6.2 V8", 6208, "petrol", 517, (2012, 2013)),), generations=("w204",)),
+        _perf("C63 AMG Edition 507", "c63-edition-507",
+              ("c63 edition 507", "c63 amg edition 507", "edition 507", "507 edition", "c63 507"),
+              "super", (_e("C63 Edition 507 6.2 V8", 6208, "petrol", 507, (2013, 2014)),), generations=("w204",)),
+    ),
+    ("saloon", "estate", "coupe", "convertible"), "exec",
+)
+
+E_CLASS = _mb_model(
+    "E-Class", "e-class", _cls("E") + ("e class coupe", "e class estate", "e class cabriolet"),
+    (
+        _gen("w210", "W210", (1995, 2002), ("w210", "s210"), facelift=1999, engines=(
+            _mb("E200", 1998, 136, (1995, 2002)), _mb("E200 Kompressor", 1998, 163, (1997, 2002)),
+            _mb("E230", 2295, 150, (1995, 1998)), _mb("E240", 2597, 170, (1997, 2002)),
+            _mb("E280", 2799, 204, (1995, 2002)), _mb("E320", 3199, 224, (1995, 2002)),
+            _mb("E430", 4266, 279, (1997, 2002)), _mb("E200 CDI", 2148, 115, (1999, 2002)),
+            _mb("E220 CDI", 2148, 143, (1998, 2002)), _mb("E270 CDI", 2685, 170, (1999, 2002)),
+            _mb("E290 TD", 2874, 129, (1996, 1999), alt=("turbodiesel",)),
+            _mb("E300 TD", 2996, 177, (1997, 1999), alt=("turbodiesel", "diesel")),
+            _mb("E320 CDI", 3222, 197, (1999, 2002)))),
+        _gen("w211", "W211", (2002, 2009), ("w211", "s211"), facelift=2006, engines=(
+            _mb("E200 Kompressor", 1796, 184, (2002, 2009)), _mb("E240", 2597, 177, (2002, 2005)),
+            _mb("E280", 2996, 231, (2005, 2009)), _mb("E320", 3199, 221, (2002, 2005)),
+            _mb("E350", 3498, 272, (2005, 2009)), _mb("E500", 5461, 388, (2002, 2009)),
+            _mb("E200 CDI", 2148, 136, (2002, 2009)), _mb("E220 CDI", 2148, 170, (2002, 2009)),
+            _mb("E270 CDI", 2685, 177, (2002, 2005)), _mb("E280 CDI", 2987, 190, (2005, 2009)),
+            _mb("E320 CDI", 2987, 224, (2002, 2009), alt=("bluetec",)), _mb("E420 CDI", 3996, 314, (2006, 2009)))),
+        _gen("w212", "W212", (2009, 2016), ("w212", "s212", "c207", "a207"), facelift=2013, engines=(
+            _mb("E200 CGI", 1796, 184, (2009, 2013)), _mb("E250 CGI", 1796, 204, (2009, 2013)),
+            _mb("E250", 1991, 211, (2013, 2016)), _mb("E300", 3498, 252, (2013, 2016)),
+            _mb("E350 CGI", 3498, 306, (2009, 2013)), _mb("E400", 2996, 333, (2013, 2016)),
+            _mb("E500", 4663, 408, (2009, 2016)), _mb("E200 CDI", 2143, 136, (2009, 2013)),
+            _mb("E220 CDI", 2143, 170, (2009, 2016), alt=("bluetec",)),
+            _mb("E250 CDI", 2143, 204, (2009, 2016), alt=("bluetec",)),
+            _mb("E300 BlueTEC Hybrid", 2143, 231, (2012, 2016), extra=("e300 hybrid", "e 300 hybrid", "e300h")),
+            _mb("E350 CDI", 2987, 265, (2009, 2016), alt=("bluetec",)))),
+        _gen("w213", "W213", (2016, 2023), ("w213", "s213", "c238", "a238"), facelift=2020, engines=(
+            _mb("E200", 1991, 197, (2016, 2023)), _mb("E300", 1991, 258, (2016, 2023)),
+            _mb("E350", 1991, 299, (2019, 2023)), _mb("E400", 2996, 333, (2016, 2018)),
+            _mb("E450", 2999, 367, (2018, 2023)), _mb("E200d", 1950, 160, (2016, 2023)),
+            _mb("E220d", 1950, 194, (2016, 2023)), _mb("E300d", 1950, 265, (2018, 2023)),
+            _mb("E350d", 2987, 286, (2016, 2020)), _mb("E400d", 2925, 340, (2018, 2023)),
+            _mb("E300e", 1991, 320, (2019, 2023)), _mb("E300de", 1950, 306, (2019, 2023)))),
+        _gen("w214", "W214", (2023, 2027), ("w214", "s214"), engines=(
+            _mb("E200", 1999, 204, (2023, 2027)), _mb("E220d", 1993, 197, (2023, 2027)),
+            _mb("E300e", 1999, 313, (2023, 2027)), _mb("E400e", 1999, 381, (2023, 2027)),
+            _mb("E450d", 2989, 367, (2024, 2027)))),
+    ),
+    (
+        _amg("E", "43", "hot", (_e("E43 AMG 3.0 V6", 2996, "petrol", 401, (2016, 2019)),), ("w213",)),
+        _amg("E", "50", "super", (_e("E50 AMG 5.0 V8", 4973, "petrol", 347, (1996, 1997)),), ("w210",)),
+        _amg("E", "53", "hot", (
+            _e("E53 AMG 3.0", 2999, "hybrid", 435, (2018, 2023)),
+            _e("E53 AMG Hybrid 3.0", 2999, "plugin-hybrid", 612, (2024, 2027))), ("w213", "w214")),
+        _amg("E", "55", "super", (
+            _e("E55 AMG 5.4 V8", 5439, "petrol", 354, (1998, 2002)),
+            _e("E55 AMG 5.4 V8 Kompressor", 5439, "petrol", 476, (2003, 2006))), ("w210", "w211")),
+        _amg("E", "63", "super", (
+            _e("E63 AMG 6.2 V8", 6208, "petrol", 514, (2006, 2011)),
+            _e("E63 AMG 5.5 V8", 5461, "petrol", 557, (2011, 2016)),
+            _e("E63 AMG 4.0 V8", 3982, "petrol", 571, (2017, 2018))), ("w211", "w212", "w213"), has_s=True),
+        _amg("E", "63", "super", (
+            _e("E63 S AMG 5.5 V8", 5461, "petrol", 585, (2013, 2016)),
+            _e("E63 S AMG 4.0 V8", 3982, "petrol", 612, (2017, 2023))), ("w212", "w213"), s=True),
+    ),
+    ("saloon", "estate", "coupe", "convertible"), "exec",
+    excludes=("e class all terrain",),
+)
+
+S_CLASS = _mb_model(
+    "S-Class", "s-class", _cls("S"),
+    (
+        _gen("w140", "W140", (1991, 1998), ("w140", "c140"), engines=(
+            _mb("S280", 2799, 197, (1993, 1998)), _mb("S320", 3199, 231, (1993, 1998)),
+            _mb("S420", 4196, 279, (1993, 1998)), _mb("S500", 4973, 320, (1993, 1998)),
+            _mb("S600", 5987, 394, (1993, 1998)), _mb("S300 TD", 2996, 177, (1996, 1998), alt=("turbodiesel",)))),
+        _gen("w220", "W220", (1998, 2005), ("w220",), facelift=2002, engines=(
+            _mb("S280", 2799, 204, (1998, 2002)), _mb("S320", 3199, 224, (1998, 2002)),
+            _mb("S350", 3724, 245, (2002, 2005)), _mb("S430", 4266, 279, (1998, 2005)),
+            _mb("S500", 4966, 306, (1998, 2005)), _mb("S600", 5513, 500, (2000, 2005)),
+            _mb("S320 CDI", 3222, 204, (1999, 2005)), _mb("S400 CDI", 3996, 260, (2000, 2005)))),
+        _gen("w221", "W221", (2005, 2013), ("w221",), facelift=2009, engines=(
+            _mb("S320 CDI", 2987, 235, (2006, 2009)), _mb("S350 CDI", 2987, 258, (2009, 2013), alt=("bluetec",)),
+            _mb("S250 CDI", 2143, 204, (2011, 2013)), _mb("S350", 3498, 306, (2005, 2013)),
+            _mb("S400 Hybrid", 3498, 299, (2009, 2013), extra=("s400h", "s 400 h")),
+            _mb("S450", 4663, 340, (2006, 2009)), _mb("S500", 5461, 435, (2005, 2013)),
+            _mb("S600", 5513, 517, (2005, 2013)))),
+        _gen("w222", "W222", (2013, 2020), ("w222", "c217", "a217"), facelift=2017, engines=(
+            _mb("S300h", 2143, 231, (2014, 2017), alt=("bluetec hybrid",)),
+            _mb("S350d", 2987, 286, (2013, 2020), alt=("bluetec",)), _mb("S400d", 2925, 340, (2017, 2020)),
+            _mb("S500", 4663, 455, (2013, 2017)), _mb("S560", 3982, 469, (2017, 2020)),
+            _mb("S500e", 2996, 442, (2014, 2017), extra=("s500 plug in hybrid",)), _mb("S560e", 2996, 476, (2018, 2020)),
+            _mb("S600", 5980, 530, (2014, 2017)))),
+        _gen("w223", "W223", (2020, 2027), ("w223",), engines=(
+            _mb("S350d", 2925, 286, (2021, 2027)), _mb("S400d", 2925, 330, (2021, 2027)),
+            _mb("S500", 2999, 435, (2021, 2027)), _mb("S580e", 2999, 510, (2021, 2027)),
+            _mb("S450e", 2999, 367, (2023, 2027)))),
+    ),
+    (
+        _amg("S", "55", "super", (
+            _e("S55 AMG 5.4 V8", 5439, "petrol", 360, (1999, 2002)),
+            _e("S55 AMG 5.4 V8 Kompressor", 5439, "petrol", 500, (2002, 2005))), ("w220",)),
+        _amg("S", "63", "super", (
+            _e("S63 AMG 6.2 V8", 6208, "petrol", 525, (2006, 2010)),
+            _e("S63 AMG 5.5 V8", 5461, "petrol", 544, (2010, 2017)),
+            _e("S63 AMG 4.0 V8", 3982, "petrol", 612, (2017, 2020)),
+            _e("S63 E Performance 4.0", 3982, "plugin-hybrid", 802, (2023, 2027))), ("w221", "w222", "w223")),
+        _amg("S", "65", "super", (
+            _e("S65 AMG 6.0 V12 W220", 5980, "petrol", 612, (2004, 2005)),
+            _e("S65 AMG 6.0 V12", 5980, "petrol", 630, (2006, 2020))), ("w220", "w221", "w222")),
+    ),
+    ("saloon", "coupe", "convertible"), "luxury",
+    excludes=("maybach",),
+)
+
+MAYBACH_S_CLASS = _mb_model(
+    "Mercedes-Maybach S-Class", "maybach-s-class",
+    ("maybach s class", "mercedes maybach", "maybach s500", "maybach s560", "maybach s580", "maybach s600",
+     "maybach s650", "maybach s680", "maybach"),
+    (
+        _gen("x222", "X222", (2015, 2020), ("x222",), engines=(
+            _e("Maybach S560 4.0 V8", 3982, "petrol", 469, (2017, 2020), ("s560", "s500")),
+            _e("Maybach S650 6.0 V12", 5980, "petrol", 630, (2015, 2020), ("s650", "s600")))),
+        _gen("z223", "Z223", (2021, 2027), ("z223",), engines=(
+            _e("Maybach S580 4.0 V8", 3982, "hybrid", 503, (2021, 2027), ("s580",)),
+            _e("Maybach S680 6.0 V12", 5980, "petrol", 612, (2021, 2027), ("s680",)))),
+    ),
+    (), ("saloon",), "luxury",
+    excludes=("gls", "gls600", "eqs"),
+)
+
+# ── Coupes / roadsters ────────────────────────────────────────────────────────
+
+CL_CLASS = _mb_model(
+    "CL-Class", "cl-class", ("cl class", "cl-class", "clclass"),
+    (
+        _gen("c215", "C215", (1999, 2006), ("c215",), engines=(
+            _mb("CL500", 4966, 306, (1999, 2006)), _mb("CL600", 5513, 500, (2000, 2006)))),
+        _gen("c216", "C216", (2006, 2014), ("c216",), facelift=2010, engines=(
+            _mb("CL500", 5461, 435, (2006, 2014)), _mb("CL600", 5513, 517, (2006, 2014)))),
+    ),
+    (
+        _amg("CL", "55", "super", (_e("CL55 AMG 5.4 V8 Kompressor", 5439, "petrol", 500, (2002, 2006)),), ("c215",)),
+        _amg("CL", "63", "super", (_e("CL63 AMG", 5461, "petrol", 544, (2007, 2014)),), ("c216",)),
+        _amg("CL", "65", "super", (_e("CL65 AMG 6.0 V12", 5980, "petrol", 612, (2003, 2014)),), ("c215", "c216")),
+    ),
+    ("coupe",), "luxury", excludes=("cla", "clc", "clk", "cls"),
+)
+
+CLE = _mb_model(
+    "CLE", "cle", ("cle", "cle coupe", "cle cabriolet", "mercedes cle"),
+    (_gen("c236", "C236", (2024, 2027), ("c236", "a236"), engines=(
+        _mb("CLE200", 1999, 204, (2024, 2027)), _mb("CLE220d", 1993, 197, (2024, 2027)),
+        _mb("CLE300", 1999, 258, (2024, 2027)), _mb("CLE450", 2999, 381, (2024, 2027)))),),
+    (_amg("CLE", "53", "hot", (_e("CLE53 AMG 3.0", 2999, "hybrid", 449, (2024, 2027)),), ("c236",)),),
+    ("coupe", "convertible"), "exec",
+)
+
+CLK = _mb_model(
+    "CLK", "clk", ("clk", "clk class", "clk-class"),
+    (
+        _gen("w208", "W208", (1997, 2003), ("w208", "c208", "a208"), facelift=1999, engines=(
+            _mb("CLK200", 1998, 136, (1997, 2002)), _mb("CLK200 Kompressor", 1998, 163, (1997, 2002)),
+            _mb("CLK230 Kompressor", 2295, 197, (1997, 2002)), _mb("CLK320", 3199, 218, (1997, 2003)),
+            _mb("CLK430", 4266, 279, (1998, 2003)))),
+        _gen("w209", "W209", (2002, 2010), ("w209", "c209", "a209"), facelift=2005, engines=(
+            _mb("CLK200 Kompressor", 1796, 184, (2002, 2010)), _mb("CLK240", 2597, 170, (2002, 2005)),
+            _mb("CLK280", 2996, 231, (2005, 2010)), _mb("CLK320", 3199, 218, (2002, 2005)),
+            _mb("CLK350", 3498, 272, (2005, 2010)), _mb("CLK500", 5461, 388, (2002, 2010)),
+            _mb("CLK220 CDI", 2148, 150, (2005, 2010)), _mb("CLK270 CDI", 2685, 170, (2002, 2005)),
+            _mb("CLK320 CDI", 2987, 224, (2005, 2010)))),
+    ),
+    (
+        _amg("CLK", "55", "super", (
+            _e("CLK55 AMG 5.4 V8 W208", 5439, "petrol", 347, (2000, 2002)),
+            _e("CLK55 AMG 5.4 V8 W209", 5439, "petrol", 367, (2002, 2006))), ("w208", "w209")),
+        _amg("CLK", "63", "super", (_e("CLK63 AMG 6.2 V8", 6208, "petrol", 481, (2006, 2010)),), ("w209",),
+             excludes=("black series",)),
+        _perf("CLK63 AMG Black Series", "clk63-black-series", ("clk63 black series", "clk black series",
+                                                                "black series"),
+              "super", (_e("CLK63 Black Series 6.2 V8", 6208, "petrol", 507, (2007, 2009)),), generations=("w209",)),
+        _perf("CLK DTM AMG", "clk-dtm", ("clk dtm", "clk dtm amg"), "super",
+              (_e("CLK DTM 5.4 V8 Kompressor", 5439, "petrol", 582, (2004, 2006)),), generations=("w209",)),
+    ),
+    ("coupe", "convertible"), "exec",
+)
+
+CLS = _mb_model(
+    "CLS", "cls", ("cls", "cls class", "cls-class", "cls shooting brake"),
+    (
+        _gen("c219", "C219", (2004, 2010), ("c219",), facelift=2008, engines=(
+            _mb("CLS320 CDI", 2987, 224, (2005, 2010)), _mb("CLS350", 3498, 292, (2004, 2010), alt=("cgi",)),
+            _mb("CLS500", 5461, 388, (2004, 2010)))),
+        _gen("c218", "C218", (2011, 2017), ("c218", "x218"), facelift=2014, engines=(
+            _mb("CLS220 CDI", 2143, 177, (2014, 2017), alt=("bluetec", "d")),
+            _mb("CLS250 CDI", 2143, 204, (2011, 2017), alt=("bluetec", "d")),
+            _mb("CLS350 CDI", 2987, 258, (2011, 2017), alt=("bluetec", "d")),
+            _mb("CLS400", 3498, 333, (2014, 2017)), _mb("CLS500", 4663, 408, (2011, 2017)))),
+        _gen("c257", "C257", (2018, 2023), ("c257",), facelift=2021, engines=(
+            _mb("CLS220d", 1950, 194, (2019, 2023)), _mb("CLS300d", 1950, 245, (2019, 2023)),
+            _mb("CLS350d", 2925, 286, (2018, 2019)), _mb("CLS400d", 2925, 340, (2018, 2023)),
+            _mb("CLS350", 1991, 299, (2018, 2023)), _mb("CLS450", 2999, 367, (2018, 2023)))),
+    ),
+    (
+        _amg("CLS", "53", "hot", (_e("CLS53 AMG 3.0", 2999, "hybrid", 435, (2018, 2023)),), ("c257",)),
+        _amg("CLS", "55", "super", (_e("CLS55 AMG 5.4 V8 Kompressor", 5439, "petrol", 476, (2005, 2006)),), ("c219",)),
+        _amg("CLS", "63", "super", (
+            _e("CLS63 AMG 6.2 V8", 6208, "petrol", 514, (2006, 2010)),
+            _e("CLS63 AMG 5.5 V8", 5461, "petrol", 557, (2011, 2017))), ("c219", "c218"), has_s=True),
+        _amg("CLS", "63", "super", (_e("CLS63 S AMG 5.5 V8", 5461, "petrol", 585, (2013, 2017)),), ("c218",), s=True),
+    ),
+    ("coupe", "saloon", "estate"), "exec",
+)
+
+CLA = _mb_model(
+    "CLA", "cla", ("cla", "cla class", "cla-class", "cla shooting brake", "cla coupe"),
+    (
+        _gen("c117", "C117", (2013, 2019), ("c117", "x117"), facelift=2016, engines=(
+            _mb("CLA180", 1595, 122, (2013, 2019)), _mb("CLA200", 1595, 156, (2013, 2019)),
+            _mb("CLA220", 1991, 184, (2015, 2019)), _mb("CLA250", 1991, 218, (2013, 2019)),
+            _mb("CLA180d", 1461, 109, (2014, 2019), alt=("cdi",)),
+            _mb("CLA200d", 2143, 136, (2013, 2019), alt=("cdi",)),
+            _mb("CLA220d", 2143, 177, (2013, 2019), alt=("cdi",)))),
+        _gen("c118", "C118", (2019, 2025), ("c118", "x118"), facelift=2023, engines=(
+            _mb("CLA180", 1332, 136, (2019, 2023)), _mb("CLA200", 1332, 163, (2019, 2025)),
+            _mb("CLA220", 1991, 190, (2019, 2023)), _mb("CLA250", 1991, 224, (2019, 2025)),
+            _mb("CLA250e", 1332, 218, (2020, 2025)), _mb("CLA180d", 1461, 116, (2019, 2023)),
+            _mb("CLA200d", 1950, 150, (2019, 2025)), _mb("CLA220d", 1950, 190, (2019, 2025)))),
+        _gen("c174", "C174", (2025, 2027), ("c174",), engines=(
+            _ev("CLA 250+", 272, (2025, 2027), ("cla250 plus", "cla 250 plus", "cla250plus")),
+            _ev("CLA 350 4MATIC", 354, (2025, 2027), ("cla350", "cla 350")))),
+    ),
+    (
+        _amg("CLA", "35", "hot", (_e("CLA35 AMG 2.0", 1991, "petrol", 306, (2019, 2025)),), ("c118",)),
+        _amg("CLA", "45", "super", (
+            _e("CLA45 AMG 2.0 C117", 1991, "petrol", 381, (2013, 2019)),
+            _e("CLA45 AMG 2.0 C118", 1991, "petrol", 387, (2019, 2025))), ("c117", "c118"), has_s=True),
+        _amg("CLA", "45", "super", (_e("CLA45 S AMG 2.0", 1991, "petrol", 421, (2019, 2025)),), ("c118",), s=True),
+    ),
+    ("saloon", "estate", "coupe"), "small-family",
+)
+
+CLC = _mb_model(
+    "CLC", "clc", ("clc", "clc class", "clc-class", "clc coupe"),
+    (_gen("cl203", "CL203", (2008, 2011), ("cl203",), engines=(
+        _mb("CLC160", 1796, 129, (2008, 2011)), _mb("CLC180 Kompressor", 1796, 143, (2008, 2011)),
+        _mb("CLC200 Kompressor", 1796, 184, (2008, 2011)), _mb("CLC230", 2497, 204, (2008, 2010)),
+        _mb("CLC350", 3498, 272, (2008, 2010)), _mb("CLC200 CDI", 2148, 122, (2008, 2011)),
+        _mb("CLC220 CDI", 2148, 150, (2008, 2011)))),),
+    (), ("coupe", "hatchback"), "small-family",
+)
+
+SLK = _mb_model(
+    "SLK", "slk", ("slk", "slk class", "slk-class"),
+    (
+        _gen("r170", "R170", (1996, 2004), ("r170",), facelift=2000, engines=(
+            _mb("SLK200", 1998, 136, (1996, 2004)), _mb("SLK200 Kompressor", 1998, 163, (1996, 2004)),
+            _mb("SLK230 Kompressor", 2295, 197, (1996, 2004)), _mb("SLK320", 3199, 218, (2000, 2004)))),
+        _gen("r171", "R171", (2004, 2011), ("r171",), facelift=2008, engines=(
+            _mb("SLK200 Kompressor", 1796, 184, (2004, 2011)), _mb("SLK280", 2996, 231, (2005, 2009)),
+            _mb("SLK300", 2996, 231, (2009, 2011)), _mb("SLK350", 3498, 305, (2004, 2011)))),
+        _gen("r172", "R172", (2011, 2016), ("r172",), engines=(
+            _mb("SLK200", 1796, 184, (2011, 2016)), _mb("SLK250", 1796, 204, (2011, 2016)),
+            _mb("SLK250 CDI", 2143, 204, (2012, 2016), alt=("d",)), _mb("SLK350", 3498, 306, (2011, 2016)))),
+    ),
+    (
+        _amg("SLK", "32", "super", (_e("SLK32 AMG 3.2 V6 Kompressor", 3199, "petrol", 354, (2001, 2004)),), ("r170",)),
+        _amg("SLK", "55", "super", (
+            _e("SLK55 AMG 5.4 V8", 5439, "petrol", 360, (2004, 2011)),
+            _e("SLK55 AMG 5.5 V8", 5461, "petrol", 421, (2012, 2016))), ("r171", "r172")),
+    ),
+    ("convertible",), "sports", excludes=("slc",),
+)
+
+SLC = _mb_model(
+    "SLC", "slc", ("slc", "slc class", "slc-class"),
+    (_gen("r172", "R172", (2016, 2020), ("r172",), engines=(
+        _mb("SLC180", 1595, 156, (2016, 2020)), _mb("SLC200", 1991, 184, (2016, 2020)),
+        _mb("SLC300", 1991, 245, (2016, 2020)), _mb("SLC250d", 2143, 204, (2016, 2018)))),),
+    (_amg("SLC", "43", "hot", (_e("SLC43 AMG 3.0 V6", 2996, "petrol", 390, (2016, 2020)),), ("r172",)),),
+    ("convertible",), "sports",
+)
+
+SL = _mb_model(
+    "SL", "sl", ("sl", "sl class", "sl-class"),
+    (
+        _gen("r129", "R129", (1989, 2001), ("r129",), facelift=1998, engines=(
+            _mb("SL280", 2799, 204, (1993, 2001)), _mb("SL300", 2960, 190, (1989, 1993)),
+            _mb("SL320", 3199, 231, (1993, 2001)), _mb("SL500", 4973, 306, (1989, 2001)),
+            _mb("SL600", 5987, 394, (1992, 2001)))),
+        _gen("r230", "R230", (2001, 2012), ("r230",), facelift=2008, engines=(
+            _mb("SL350", 3498, 316, (2003, 2012)), _mb("SL500", 5461, 388, (2001, 2012)),
+            _mb("SL600", 5513, 517, (2003, 2012)))),
+        _gen("r231", "R231", (2012, 2020), ("r231",), facelift=2016, engines=(
+            _mb("SL350", 3498, 306, (2012, 2015)), _mb("SL400", 2996, 367, (2015, 2020)),
+            _mb("SL500", 4663, 455, (2012, 2020)))),
+        _gen("r232", "R232", (2022, 2027), ("r232",)),
+    ),
+    (
+        _amg("SL", "43", "hot", (_e("SL43 AMG 2.0", 1991, "petrol", 381, (2023, 2027)),), ("r232",)),
+        _amg("SL", "55", "super", (
+            _e("SL55 AMG 5.4 V8 Kompressor", 5439, "petrol", 517, (2002, 2008)),
+            _e("SL55 AMG 4.0 V8", 3982, "petrol", 476, (2022, 2027))), ("r230", "r232")),
+        _amg("SL", "63", "super", (
+            _e("SL63 AMG 6.2 V8", 6208, "petrol", 525, (2008, 2012)),
+            _e("SL63 AMG 5.5 V8", 5461, "petrol", 585, (2012, 2020)),
+            _e("SL63 AMG 4.0 V8", 3982, "petrol", 585, (2022, 2027))), ("r230", "r231", "r232")),
+        _amg("SL", "65", "super", (_e("SL65 AMG 6.0 V12", 5980, "petrol", 630, (2004, 2020)),), ("r230", "r231"),
+             excludes=("black series",)),
+        _perf("SL65 AMG Black Series", "sl65-black-series", ("sl65 black series", "sl black series", "black series"),
+              "super", (_e("SL65 Black Series 6.0 V12", 5980, "petrol", 670, (2009, 2010)),), generations=("r230",)),
+    ),
+    ("convertible",), "sports", excludes=("slk", "slc", "sls", "slr"),
+)
+
+SLR = _mb_model(
+    "SLR McLaren", "slr", ("slr", "slr mclaren"),
+    (_gen("c199", "C199", (2004, 2009), ("c199", "r199"), engines=(
+        _e("SLR 5.4 V8 Kompressor", 5439, "petrol", 626, (2004, 2009)),)),),
+    (), ("coupe", "convertible"), "sports", std=(),
+)
+
+SLS = _mb_model(
+    "SLS AMG", "sls", ("sls", "sls amg"),
+    (_gen("c197", "C197", (2010, 2015), ("c197", "r197"), engines=(
+        _e("SLS AMG 6.2 V8", 6208, "petrol", 571, (2010, 2015)),)),),
+    (
+        _perf("SLS AMG GT", "gt", ("sls gt", "sls amg gt"), "super",
+              (_e("SLS AMG GT 6.2 V8", 6208, "petrol", 591, (2012, 2015)),)),
+        _perf("SLS AMG Black Series", "black-series", ("sls black series", "black series"), "super",
+              (_e("SLS Black Series 6.2 V8", 6208, "petrol", 631, (2013, 2014)),)),
+    ),
+    ("coupe", "convertible"), "sports", std=(),
+)
+
+_GT_BASE = "re:(?<![a-z0-9])amg gt(?! (?:s|c|r|43|53|55|63|black|4 door|4dr))(?![a-z0-9])"
+
+AMG_GT = _mb_model(
+    "AMG GT", "amg-gt", ("amg gt", "mercedes amg gt", "amg gt coupe", "amg gt roadster", "amg gt 4 door"),
+    (
+        _gen("c190", "C190", (2015, 2021), ("c190", "r190"), facelift=2019),
+        _gen("x290", "X290", (2018, 2027), ("x290",), ("4 door", "4dr", "4 door coupe")),
+        _gen("c192", "C192", (2023, 2027), ("c192",)),
+    ),
+    (
+        _perf("AMG GT", "gt", (_GT_BASE, "gt v8"), "super",
+              (_e("AMG GT 4.0 V8", 3982, "petrol", 476, (2015, 2021)),), generations=("c190",)),
+        _perf("AMG GT S", "gt-s", ("gt s", "amg gt s"), "super",
+              (_e("AMG GT S 4.0 V8", 3982, "petrol", 522, (2015, 2019)),), generations=("c190",)),
+        _perf("AMG GT C", "gt-c", ("gt c", "amg gt c"), "super",
+              (_e("AMG GT C 4.0 V8", 3982, "petrol", 557, (2017, 2021)),), generations=("c190",)),
+        _perf("AMG GT R", "gt-r", ("gt r", "amg gt r"), "super",
+              (_e("AMG GT R 4.0 V8", 3982, "petrol", 585, (2017, 2021)),), generations=("c190",),
+              excludes=("gt r pro",)),
+        _perf("AMG GT R Pro", "gt-r-pro", ("gt r pro", "amg gt r pro"), "super",
+              (_e("AMG GT R Pro 4.0 V8", 3982, "petrol", 585, (2019, 2020)),), generations=("c190",)),
+        _perf("AMG GT Black Series", "black-series", ("gt black series", "black series"), "super",
+              (_e("AMG GT Black Series 4.0 V8", 3982, "petrol", 730, (2021, 2021)),), generations=("c190",)),
+        _perf("AMG GT 43", "gt-43", ("gt 43", "amg gt 43", "gt43"), "hot",
+              (_e("AMG GT 43 3.0", 2999, "hybrid", 367, (2019, 2024)),), generations=("x290",)),
+        _perf("AMG GT 53", "gt-53", ("gt 53", "amg gt 53", "gt53"), "hot",
+              (_e("AMG GT 53 3.0", 2999, "hybrid", 435, (2019, 2024)),), generations=("x290",)),
+        _perf("AMG GT 55", "gt-55", ("gt 55", "amg gt 55", "gt55"), "super",
+              (_e("AMG GT 55 4.0 V8", 3982, "petrol", 476, (2024, 2027)),), generations=("c192",)),
+        _perf("AMG GT 63", "gt-63", ("gt 63", "amg gt 63", "gt63"), "super", (
+            _e("AMG GT 63 4.0 V8 X290", 3982, "petrol", 585, (2019, 2024)),
+            _e("AMG GT 63 4.0 V8 C192", 3982, "petrol", 585, (2024, 2027))), generations=("x290", "c192"),
+              excludes=("gt 63 s", "gt63 s", "gt63s")),
+        _perf("AMG GT 63 S", "gt-63-s", ("gt 63 s", "amg gt 63 s", "gt63 s", "gt63s", "gt 63 s e performance"),
+              "super", (_e("AMG GT 63 S 4.0 V8", 3982, "petrol", 639, (2019, 2024)),
+                        _e("AMG GT 63 S E Performance", 3982, "plugin-hybrid", 843, (2022, 2027))),
+              generations=("x290",)),
+    ),
+    ("coupe", "convertible", "hatchback"), "sports", std=(_std("Night Edition", "night-edition", ("night edition",), tier=4),
+                                                         _std("Premium", "premium", ("premium", "premium plus"), tier=3)),
+)

@@ -586,3 +586,77 @@ def test_decode_speed():
         d(t)
     per_title_ms = (time.perf_counter() - start) * 1000 / len(titles)
     assert per_title_ms < 5, f"{per_title_ms:.2f} ms per title"
+
+
+# ── regressions reported by the catalogue authors ────────────────────────────
+
+from app.services.vehicle_identity.schema import Engine, Generation, Make, Model, Trim  # noqa: E402
+
+_LEON_TRIMS = (Trim("FR", "fr", ("fr",), tier=4),
+               Trim("Cupra", "cupra", ("cupra",), tier=5, performance="hot", perf_badge=True,
+                    engines=(Engine("2.0 TSI 280", 1984, "petrol", 280),), excludes=("cupra r",)),
+               Trim("Cupra R", "cupra-r", ("cupra r",), tier=5, performance="super", perf_badge=True,
+                    engines=(Engine("2.0 TSI 265", 1984, "petrol", 265),)))
+REGRESSION_MAKES = (
+    Make("SEAT", "seat", ("seat",), (Model("Leon", "leon", ("leon",), (Generation("5f", "5F", (2013, 2020)),),
+                                           _LEON_TRIMS),)),
+    Make("Cupra", "cupra", ("cupra",), (Model("Leon", "leon", ("leon", "cupra leon"),
+                                              (Generation("kl", "KL", (2020, 2026)),),
+                                              (Trim("VZ2", "vz2", ("vz2",), tier=4),)),)),
+    Make("Fiat", "fiat", ("fiat",), (Model("500", "500", ("500",), (Generation("312", "312", (2008, 2024)),),
+                                           (Trim("Lounge", "lounge", ("lounge",)),), excludes=("abarth",)),)),
+    Make("Abarth", "abarth", ("abarth",), (Model("595", "595", ("595", "500 abarth"),
+                                                 (Generation("312", "312", (2008, 2024)),),
+                                                 (Trim("Competizione", "competizione", ("competizione",), tier=5,
+                                                       performance="hot", perf_badge=True,
+                                                       engines=(Engine("1.4 T-Jet 180", 1368, "petrol", 180),)),)),)),
+    Make("Peugeot", "peugeot", ("peugeot",), (
+        Model("208", "208", ("208",), (Generation("a9", "A9", (2012, 2019)),),
+              (Trim("GTi", "gti", ("gti",), tier=5, performance="hot", perf_badge=True,
+                    engines=(Engine("1.6 THP 208", 1598, "petrol", 208),)),)),
+        Model("2008", "2008", ("2008",), (Generation("a94", "A94", (2013, 2019)),),
+              (Trim("GT Line", "gt-line", ("gt line",), tier=4),)))),
+    Make("Land Rover", "land-rover", ("land rover",), (
+        Model("Discovery", "discovery", ("discovery", "land rover discovery"),
+              (Generation("d4", "D4", (2009, 2017)),), excludes=("discovery sport",)),
+        Model("Discovery Sport", "discovery-sport", ("discovery sport",), (Generation("l550", "L550", (2015, 2026)),)))),
+    Make("Kia", "kia", ("kia",), (Model("EV6", "ev6", ("ev6",), (Generation("cv", "CV", (2021, 2026)),),
+                                        (Trim("GT", "gt", ("ev6 gt", "gt"), tier=5, performance="super", perf_badge=True,
+                                              engines=(Engine("GT AWD", None, "electric", 585),)),
+                                         Trim("GT-Line", "gt-line", ("gt line",), tier=4))),)),
+)
+
+
+@pytest.mark.parametrize("title,make,model,trim,year", [
+    ("SEAT Leon Cupra 280 2015", "seat", "leon", "cupra", 2015),
+    ("leon cupra 2016", "seat", "leon", "cupra", 2016),
+    ("Seat Leon Cupra R 2014", "seat", "leon", "cupra-r", 2014),
+    ("Cupra Leon VZ2 2021", "cupra", "leon", "vz2", 2021),
+    ("Fiat 500 Abarth 595 Competizione", "abarth", "595", "competizione", None),
+    ("Fiat 500 Lounge 2015", "fiat", "500", "lounge", 2015),
+    ("Peugeot 208 GTi 2008", "peugeot", "208", "gti", 2008),
+    ("Peugeot 2008 GT Line", "peugeot", "2008", "gt-line", None),
+    ("2016 Peugeot 2008", "peugeot", "2008", None, 2016),
+    ("Land Rover Discovery Sport 2017", "land-rover", "discovery-sport", None, 2017),
+    ("Land Rover Discovery 4 2012", "land-rover", "discovery", None, 2012),
+    ("Kia EV6 GT-Line 2022", "kia", "ev6", "gt-line", 2022),
+    ("Kia EV6 GT 2023", "kia", "ev6", "gt", 2023),
+])
+def test_regressions(title, make, model, trim, year):
+    ident = decode(title, catalogue=REGRESSION_MAKES)
+    assert (ident.make, ident.model, ident.trim, ident.year) == (make, model, trim, year), ident.as_dict()
+
+
+def test_single_generation_without_year():
+    assert decode("Kia EV6 GT-Line", catalogue=REGRESSION_MAKES).generation == "cv"
+
+
+@pytest.mark.parametrize("raw,expected", [
+    ("911 Turbo S 991", "911 turbo s 991"),
+    ("Boxster S 987", "boxster s 987"),
+    ("Golf S 140 TDI", "golf s 140 tdi"),
+    ("S 500 L", "s500 l"),
+    ("E 350 CDI", "e350 cdi"),
+])
+def test_mercedes_join_only_for_mercedes_numbers(raw, expected):
+    assert normalise(raw) == expected
