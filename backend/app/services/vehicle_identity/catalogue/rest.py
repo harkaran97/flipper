@@ -133,16 +133,17 @@ HYUNDAI_MODELS = (
        G("bc3", "Mk3 (BC3)", (2020, 2026), *_mk(3), "bc3", fl=2023)),
       _h_std("Classic", "Comfort", "Style", "Active", "SE", "Premium", "Premium SE", "Premium Nav", "Blue", "Go SE",
              "Play", "SE Connect", "Ultimate", "Advance", "MPi")
-      + (_H_N_LINE, T("Turbo Edition", "turbo edition", tier=3),
+      + (_H_N_LINE, T("Turbo Edition", "turbo edition", tier=3), T("Sport", tier=2),
          P("N", "i20n", excludes=_NOT_N_LINE, gens=("bc3",),
            engines=(E("1.6 T-GDi N", 1598, "petrol", 204, "t-gdi 204", years=(2021, 2023)),))),
       ("hatchback", "coupe"), "supermini", "i20", "i 20"),
     M("i30",
       (G("fd", "Mk1 (FD)", (2007, 2012), *_mk(1), "fd", fl=2010),
        G("gd", "Mk2 (GD)", (2012, 2017), *_mk(2), "gd", fl=2015),
-       G("pd", "Mk3 (PD)", (2017, 2024), *_mk(3), "pd", "pde", fl=2020)),
+       G("pd", "Mk3 (PD)", (2017, 2025), *_mk(3), "pd", "pde", fl=2020,
+         engines=(E("1.4 T-GDi", 1353, "petrol", 140, "1.4 t-gdi", years=(2017, 2020)),))),
       _h_std("Classic", "Comfort", "Style", "Active", "SE", "SE Nav", "Premium", "Premium SE", "Blue", "Go SE",
-             "Edition")
+             "Edition", "S") + (T("Go", tier=2, excludes=("go se",)),)
       + (_H_N_LINE, _H_N_LINE_S,
          P("Turbo", "i30 turbo", "1.6 t-gdi turbo", "turbo", gens=("gd",),
            excludes=("turbo edition",), perf="warm",
@@ -167,9 +168,11 @@ HYUNDAI_MODELS = (
       _h_std("Classic", "Style", "Active", "SE", "Premium", "SE Nav", "Blue") ,
       ("suv",), "suv", "ix35", "ix 35"),
     M("Tucson",
+      # Hyundai counts the ix35 (sold under its own name in the UK) as the second Tucson
       (G("jm", "Mk1 (JM)", (2004, 2010), *_mk(1), "jm"),
-       G("tl", "Mk2 (TL)", (2015, 2020), *_mk(2), "tl", fl=2018),
-       G("nx4", "Mk3 (NX4)", (2021, 2026), *_mk(3), "nx4", fl=2024,
+       G("tl", "Mk3 (TL)", (2015, 2020), *_mk(3), "tl", fl=2018,
+         engines=(E("1.7 CRDi", 1685, "diesel", 116, "1.7 crdi", years=(2015, 2018)),)),
+       G("nx4", "Mk4 (NX4)", (2021, 2026), *_mk(4), "nx4", fl=2024,
          engines=(E("1.6 T-GDi", 1598, "petrol", 150), E("1.6 T-GDi Hybrid", 1598, "hybrid", 230, "hev"),
                   E("1.6 T-GDi Plug-in Hybrid", 1598, "plugin-hybrid", 265, "phev")))),
       _h_std("GSI", "CDX", "S", "SE", "SE Nav", "Premium", "Premium SE", "SE Connect", "Ultimate", "Go SE", "Blue")

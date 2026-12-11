@@ -248,6 +248,38 @@ def test_reasons_list_each_downgrade():
     assert len(result.reasons) == 3
 
 
+@pytest.mark.parametrize("comp_kw,expected", [
+    ({"variant": "116d"}, "close"),                         # same 1.6 diesel, different engine variant
+    ({"power_ps": 105}, "exact"),                           # within 8%
+    ({"power_ps": 120}, "close"),                           # 9-25% apart
+    ({"power_ps": 150}, "loose"),                           # more than 25% apart
+])
+def test_engine_variant_and_power(comp_kw, expected):
+    subject = ident(variant="114d", power_ps=100)
+    base = {"variant": "114d", "power_ps": 100}
+    base.update(comp_kw)
+    assert compare(subject, ident(**base)).tier == expected
+
+
+def test_unknown_reasons_name_the_side():
+    assert any("comp" in r and "fuel" in r for r in compare(ident(), ident(fuel=None)).reasons)
+    assert any("subject" in r and "fuel" in r for r in compare(ident(fuel=None), ident()).reasons)
+
+
+def test_same_ambiguous_generation_same_car_is_exact():
+    amb = dict(generation=None, generation_candidates=("mk5", "mk6"), year=2009)
+    assert compare(ident(**amb), ident(**amb)).tier == "exact"
+    assert compare(ident(**amb), ident(**dict(amb, trim="s", trim_tier=1))).tier == "close"
+
+
+def test_generation_guessed_from_changeover_year_stays_ambiguous():
+    # "VW Golf 2008" decodes as mk5 (likeliest) but keeps mk6 as a candidate
+    guessed = d("VW Golf 2008")
+    assert guessed.generation == "mk5" and guessed.generation_candidates == ("mk5", "mk6")
+    assert compare(d("VW Golf 2008"), d("VW Golf Mk6 2008")).tier != "reject"
+    assert identity_key(guessed).split("|")[2] == "?"
+
+
 def test_usable_property():
     assert MatchResult("loose").usable
     assert not MatchResult("reject").usable

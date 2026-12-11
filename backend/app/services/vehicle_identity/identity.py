@@ -18,8 +18,8 @@ MATCH_TIERS = ("exact", "close", "loose", "reject")
 class VehicleIdentity:
     make: str | None = None              # make slug: "volkswagen"
     model: str | None = None             # model slug: "golf"
-    generation: str | None = None        # generation slug: "mk6" (None when unknown or ambiguous)
-    generation_candidates: tuple[str, ...] = ()  # possible generations when ambiguous (from year)
+    generation: str | None = None        # generation slug: "mk6" (likeliest guess when ambiguous)
+    generation_candidates: tuple[str, ...] = ()  # possible generations when ambiguous (guess first)
     trim: str | None = None              # trim slug: "gti", "r", "r-line", "se"
     trim_tier: int | None = None
     performance: str | None = None       # "std" | "warm" | "hot" | "super"
@@ -31,6 +31,7 @@ class VehicleIdentity:
     drivetrain: str | None = None        # "fwd" | "rwd" | "awd"
     body_type: str | None = None
     year: int | None = None
+    variant: str | None = None           # model / engine code: "320d", "c220d", "d4", "is250"
     evidence: dict[str, str] = field(default_factory=dict)  # field → the text that decided it
 
     def as_dict(self) -> dict:

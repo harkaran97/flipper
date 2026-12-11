@@ -161,10 +161,11 @@ def display_names(ident: VehicleIdentity | None) -> tuple[str | None, str | None
         return None, None
     gens, trims = _catalogue_names()
     mm = (ident.make, ident.model)
-    if ident.generation:
-        gen = gens.get((*mm, ident.generation), ident.generation)
-    elif ident.generation_candidates:
+    if len(ident.generation_candidates) > 1:
+        # A guessed generation (changeover year) is still ambiguous: show every candidate
         gen = "/".join(gens.get((*mm, g), g) for g in ident.generation_candidates)
+    elif ident.generation:
+        gen = gens.get((*mm, ident.generation), ident.generation)
     else:
         gen = None
     trim = trims.get((*mm, ident.trim), ident.trim) if ident.trim else None

@@ -114,7 +114,7 @@ _RULES: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(p), r) for p, r i
     # code + glued trim: "320dse" → "320d se"
     (r"\b([a-z]{0,3}\d{2,3}(?:d|i|e|is|sd))(se|sport|es)\b", r"\1 \2"),
     # model code + fuel / type letter: "320d" → "320 d", "c220cdi" → "c220 cdi"
-    (r"\b([a-z]{0,6}\d{2,3})(d|i|e|h|is|si|sd|td|tds|ci|li|ld|xd|cdi|cgi|bluetec|amg)\b", r"\1 \2"),
+    (r"\b([a-z]{0,6}\d{2,3})(d|i|e|h|k|de|is|si|sd|td|tds|ci|li|ld|xd|cdi|cgi|bluetec|amg)\b", r"\1 \2"),
 ))
 
 

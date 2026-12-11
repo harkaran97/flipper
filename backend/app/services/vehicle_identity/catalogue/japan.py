@@ -147,12 +147,13 @@ AYGO = M(
           engines=(E("1.0 VVT-i 69", 998, "petrol", 69, "vvt-i"),
                    E("1.0 VVT-i 72", 998, "petrol", 72, years=(2018, 2022)))),
     ),
-    trims=(TY_ACTIVE, T("Aygo", "base", "plus", tier=1), TY_MOON, TY_X_PLAY, TY_X_CITE,
+    trims=(TY_ACTIVE, T("Plus", "plus", tier=1), T("X", "x", tier=2, years=(2005, 2022)), TY_MOON, TY_X_PLAY, TY_X_CITE,
            T("X-Pression", "x-pression", tier=3), T("X-Clusiv", "x-clusiv", tier=3),
            T("X-Trend", "x-trend", tier=3), T("X-Pure", "x-pure", tier=1),
            T("X-Claim", "x-claim", tier=3), T("X-Cite Bi-Tone", "x-cite-bi-tone", "bi-tone", tier=3),
            T("Go", "go", tier=2), T("Fire", "fire", tier=2), T("Platinum", "platinum", tier=3),
            T("Ice", "ice", tier=2), T("Blue", "blue", tier=2)),
+    # before 2022 "Aygo X" is the Aygo's X trim: the decoder lets the year override this
     excludes=("aygo x", "aygox"),
 )
 
@@ -1195,7 +1196,7 @@ QASHQAI = M(
           engines=(E("1.3 DIG-T MHEV 140", 1332, "petrol", 140, "mhev", "mild hybrid"),
                    E("1.3 DIG-T MHEV 158", 1332, "petrol", 158, "mhev"), E("1.5 e-Power", 1497, "hybrid", 190, "e-power", "epower"))),
     ),
-    trims=NI_LADDER + (NI_360,
+    trims=NI_LADDER + (NI_360, NI_SE,
                        T("Pure Drive", "pure-drive", "pure drive", tier=2), T("Ultima", "ultima", tier=3),
                        T("Platinum", "platinum", tier=3), T("Bose Personal Edition", "bose-personal-edition", "bose", tier=3),
                        T("Midnight Edition", "midnight-edition", "midnight edition", tier=3), T("Xtronic", "xtronic", tier=2),
@@ -1353,7 +1354,8 @@ NAVARA = M(
     trims=NI_LADDER + (T("Outlaw", "outlaw", tier=3), T("Aventura", "aventura", tier=3), T("Trek-1", "trek-1", tier=3),
                        T("Platinum", "platinum", tier=3), T("King Cab", "king-cab", "king cab", tier=1),
                        T("Double Cab", "double-cab", "double cab", "d/cab", tier=2), T("Off Roader AT32", "at32", "at32", tier=4),
-                       T("Warrior", "warrior", tier=4), T("Stealth", "stealth", tier=3), T("Tekna Sport", "tekna-sport", tier=3)),
+                       T("Warrior", "warrior", tier=4), T("Stealth", "stealth", tier=3), T("Tekna Sport", "tekna-sport", tier=3),
+                       T("N-Guard", "n-guard", tier=3, gens=("d23",))),
 )
 
 PULSAR = M("Pulsar", "pulsar", ("pulsar",), "small-family", HATCH,
@@ -2009,8 +2011,8 @@ IMPREZA = M(
     gens=(
         G("classic", "Classic (GC/GF)", (1993, 2000), *mk(1, "classic", "gc8", "gf8", "gc", "gf", "new age")),
         G("bugeye", "Bugeye (GD/GG)", (2000, 2002), "bugeye", "bug eye", "gd8", "gdb", "ggb", "mk2"),
-        G("blobeye", "Blobeye (GD/GG)", (2003, 2005), "blobeye", "blob eye", "gd9", "gdb-f", "mk2 fl"),
-        G("hawkeye", "Hawkeye (GD/GG)", (2006, 2007), "hawkeye", "hawk eye", "gdb-g", "gd-h"),
+        G("blobeye", "Blobeye (GD/GG)", (2003, 2005), "blobeye", "blob eye", "gd9", "gdb-f", "mk2 fl", "mk2"),
+        G("hawkeye", "Hawkeye (GD/GG)", (2006, 2007), "hawkeye", "hawk eye", "gdb-g", "gd-h", "mk2"),
         G("gr-gv", "Mk3 (GE/GH/GR/GV)", (2007, 2014), *mk(3, "gr", "gh", "ge", "gv", "grb", "gvb")),
         G("gj-gp", "Mk4 (GJ/GP)", (2012, 2016), *mk(4, "gj", "gp")),
         G("gk-gt", "Mk5 (GK/GT)", (2018, 2023), *mk(5, "gk")),

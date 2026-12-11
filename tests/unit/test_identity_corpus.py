@@ -26,7 +26,7 @@ sys.path.insert(0, os.path.join(HERE, "../corpus"))
 import eval_identity  # noqa: E402
 
 # Raised by the coordinator as the decoder improves.
-CRITICAL_MIN = 0.0
+CRITICAL_MIN = 0.96
 
 SLUG_FIELDS = ("make", "model", "generation", "trim", "perf_badge", "variant")
 

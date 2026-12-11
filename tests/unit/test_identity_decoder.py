@@ -164,7 +164,7 @@ CASES = [
     ("Volkswagen Golf R-Line 1.6 TDI 2014", dict(trim="r-line", perf_badge=None, performance="std", trim_tier=4)),
     ("VW GOLF R LINE 2.0 TDI", dict(trim="r-line", perf_badge=None)),
     ("vw golf rline tdi", dict(trim="r-line", perf_badge=None, fuel="diesel")),
-    ("VW GOLF RLINE 2017", dict(trim="r-line", generation=None, generation_candidates=("mk7", "mk7-5"))),
+    ("VW GOLF RLINE 2017", dict(trim="r-line", generation="mk7", generation_candidates=("mk7", "mk7-5"))),
     ("VW Golf R32 3.2 V6 2006", dict(trim="r32", perf_badge="r32", generation="mk5", engine_cc=3189)),
     ("Golf R32 Mk4 2003", dict(trim="r32", generation="mk4", power_ps=241)),
     ("VW Golf GTI 2.0 TFSI 2007", dict(trim="gti", perf_badge="gti", generation="mk5", power_ps=200)),
@@ -451,29 +451,30 @@ def test_specifics_unknown_values_ignored():
 
 @pytest.mark.parametrize("title,generation,candidates", [
     ("VW Golf 2006", "mk5", ()),
-    ("VW Golf 2008", None, ("mk5", "mk6")),
-    ("VW Golf 2009", None, ("mk5", "mk6")),
+    ("VW Golf 2008", "mk5", ("mk5", "mk6")),                # changeover year: the outgoing one
+    ("VW Golf 2009", None, ("mk5", "mk6")),                 # inside both runs: a toss-up
+    ("VW Golf 59 reg", "mk6", ("mk6", "mk5")),             # a September plate: the incoming one
     ("VW Golf 2011", "mk6", ()),
-    ("VW Golf 2013", None, ("mk6", "mk7")),
-    ("VW Golf 2017", None, ("mk7", "mk7-5")),
+    ("VW Golf 2013", "mk6", ("mk6", "mk7")),
+    ("VW Golf 2017", "mk7", ("mk7", "mk7-5")),
     ("VW Golf 2022", "mk8", ()),
     ("VW Golf Mk6 2009", "mk6", ()),                       # alias beats year ambiguity
     ("VW Golf 5K 2009", "mk6", ()),                        # chassis code
     ("VW Golf 1K 2008", "mk5", ()),
-    ("VW Golf 7.5 2017", None, ("mk7", "mk7-5")),
+    ("VW Golf 7.5 2017", "mk7", ("mk7", "mk7-5")),
     ("VW Golf mk7 facelift", "mk7-5", ()),
     ("VW Golf GTD 2009", None, ("mk5", "mk6")),
     ("VW Golf R32 2009", "mk5", ()),                       # R32 only in Mk4/Mk5 → breaks the 2009 tie
     ("VW Golf GTI Clubsport 2017", "mk7", ()),             # Clubsport: mk7 / mk8 → mk7
-    ("VW Golf GTI Performance 2017", None, ("mk7", "mk7-5")),
+    ("VW Golf GTI Performance 2017", "mk7", ("mk7", "mk7-5")),
     ("VW Golf 2.0 TSI 310 2017", "mk7-5", ()),            # the engine's run fits Mk7.5 only
-    ("BMW 3 Series 2005", None, ("e46", "e90")),
+    ("BMW 3 Series 2005", "e46", ("e46", "e90")),
     ("BMW 3 Series E90 2005", "e90", ()),
-    ("BMW 320d 2012", None, ("e90", "f30")),
+    ("BMW 320d 2012", "e90", ("e90", "f30")),
     ("BMW M340i 2019", "g20", ()),
-    ("BMW M135i 2019", None, ("f20", "f40")),
-    ("Ford Fiesta 2008", None, ("mk6", "mk7")),
-    ("Ford Fiesta ST-Line 2017", None, ("mk7", "mk8")),
+    ("BMW M135i 2019", "f20", ("f20", "f40")),
+    ("Ford Fiesta 2008", "mk6", ("mk6", "mk7")),
+    ("Ford Fiesta ST-Line 2017", "mk7", ("mk7", "mk8")),
     ("Golf GTI MK V", "mk5", ()),
     ("Honda Civic Type R", None, ()),
 ])

@@ -215,7 +215,8 @@ def test_match_rejects_performance_models_and_other_engines():
         comp(7, 900000, "BMW 118d M Sport", year=2008),
     ]
     kept, ignored, _rej = match_comparables(comps, SUBJECT, self_item_number=None, self_url=None, make_hint="BMW")
-    assert [(c.url[-1], c.tier) for c in kept] == [("1", "exact"), ("2", "exact"), ("6", "loose")]
+    # a 120d (190ps) is not the same car as a 118d (150ps): same size, different engine → loose
+    assert [(c.url[-1], c.tier) for c in kept] == [("1", "exact"), ("2", "loose"), ("6", "loose")]
     assert ignored == {"version": 2, "spec": 1, "generation": 1}
     assert kept[0].generation == "F20" and kept[0].trim == "M Sport"
 

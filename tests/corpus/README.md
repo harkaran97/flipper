@@ -277,3 +277,11 @@ These gold trims have no catalogue counterpart, so they still score as misses:
 - `renault/clio` and `megane` titles that say only "RS" or "Renaultsport" with no
   number. The catalogue only has numbered `rs-NNN` trims, and the number cannot be
   read from such a title.
+
+## Label corrections (coordinator review of decoder disputes)
+
+- Abarth 695 rows (3): model `695`, not `595` — the 695 is its own, higher-spec line (595/500 kept as alternates).
+- "Golf Mk7 facelift 1.5 TSI Evo Match": generation `mk7-5` — the facelift is the Mk7.5 (mk7 kept as alternate; the 1.5 TSI Evo only came with the facelift).
+- "2005 Toyota Yaris 1.0 VVTi Zinc": generation `xp10` — the XP90 arrived in 2006 and Zinc was a first-generation trim.
+
+Other disputes raised by the decoder (Golf Mk7/Mk7.5 for 2018–2019 cars with no "facelift" word, changeover-year picks, L200 Titan) are left as they are: they can't be told from the text, so they stay counted as misses.

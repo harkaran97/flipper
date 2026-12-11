@@ -1307,7 +1307,7 @@ BIPPER = _van("Bipper", "bipper", ("bipper",), (_g("mk1", "Bipper", 2008, 2017, 
 ION = _m("iOn", "ion", ("ion", "i-on"), (_g("mk1", "iOn", 2011, 2020, *_mk(1), engines=(_e("iOn", None, "electric", 67),)),),
          (_t("iOn", "base", slug="base", tier=2),), ("hatchback",), "city")
 
-PEUGEOT = Make("Peugeot", "peugeot", ("peugeot", "peugot", "peugeot sport", "puegeot"), (
+PEUGEOT = Make("Peugeot", "peugeot", ("peugeot", "peugot", "peugeot sport", "puegeot", "peuguot", "pugeot", "peugeut"), (
     P106, P107, P108, P205, P206, P207, P208, P306, P307, P308, P405, P406, P407, P508, P2008, P3008, P5008, RCZ,
     P1007, P4007, P4008, P408, P607, P807, PARTNER, PARTNER_TEPEE, RIFTER, EXPERT, BOXER, TRAVELLER, BIPPER, ION,
 ))
@@ -1962,7 +1962,7 @@ PANDA = _m("Panda", "panda", ("panda",),
            (_g("mk1", "Panda (141)", 1985, 2003, "141", *_mk(1)),
             _g("mk2", "Panda (169)", 2004, 2012, "169", *_mk(2), engines=(
                 _e("1.1", 1108, "petrol", 54, "1.1"), _e("1.2", 1242, "petrol", 60, "1.2"), _e("1.3 MultiJet", 1248, "diesel", 70, "multijet"))),
-            _g("mk3", "Panda (319)", 2012, 2024, "319", *_mk(3), fl=2021, engines=(
+            _g("mk3", "Panda (319)", 2012, 2025, "319", *_mk(3), fl=2021, engines=(
                 _e("1.2", 1242, "petrol", 69, "1.2"), _e("0.9 TwinAir", 875, "petrol", 85, "twinair"),
                 _e("1.0 Mild Hybrid", 999, "hybrid", 70, "mild hybrid", "hybrid"), _e("1.3 MultiJet", 1248, "diesel", 75, "multijet")))),
            (_FI_ACTIVE, _FI_DYNAMIC, _FI_ELEGANZA, _FI_EMOTION, _FI_LOUNGE, _FI_POP, _FI_EASY, _FI_MYLIFE, _FI_SPORT,

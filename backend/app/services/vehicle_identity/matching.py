@@ -18,12 +18,14 @@ Rules:
 - generation: both known → must be equal; comparable unknown → its year-derived
   candidates must contain the subject's (one candidate = known; several = loose at
   best); subject unknown → comparable must be inside the subject's candidates (close at
-  best);
+  best); both ambiguous the same way → close, or exact for the same year, trim and engine;
 - year: exact ≤ 1 year apart, close ≤ 2, loose ≤ 3, else reject; unknown → close at best;
 - fuel: both known and different → reject; unknown → close at best;
 - engine size: within 10 % exact, 20 % close (of the smaller engine), else reject;
   unknown → close at best;
 - transmission: both known and different → close at best;
+- engine variant: model codes both known and different (118d vs 120d) → close at best;
+  power both known and > 8 % apart → close, > 25 % → loose;
 - std trims: same tier → exact, 1 apart → close, 2 apart → loose, 3+ → reject; an unknown
   trim → close at best.
 
@@ -98,14 +100,14 @@ def compare(subject: VehicleIdentity, comp: VehicleIdentity) -> MatchResult:
         elif gap == 2:
             v.cap("close", f"year {comp.year} vs {subject.year}")
     else:
-        v.cap("close", "year unknown")
+        v.cap("close", _unknown("year", subject.year, comp.year))
 
     # fuel
     if subject.fuel and comp.fuel:
         if subject.fuel != comp.fuel:
             return _reject(f"fuel {comp.fuel} ≠ {subject.fuel}")
     else:
-        v.cap("close", "fuel unknown")
+        v.cap("close", _unknown("fuel", subject.fuel, comp.fuel))
 
     # engine size
     if subject.engine_cc and comp.engine_cc:
@@ -115,7 +117,17 @@ def compare(subject: VehicleIdentity, comp: VehicleIdentity) -> MatchResult:
         if diff > 0.10:
             v.cap("close", f"engine {comp.engine_cc}cc vs {subject.engine_cc}cc")
     else:
-        v.cap("close", "engine size unknown")
+        v.cap("close", _unknown("engine size", subject.engine_cc, comp.engine_cc))
+
+    # engine variant: same size but another engine (118d 143ps vs 120d 184ps)
+    if subject.variant and comp.variant and subject.variant != comp.variant:
+        v.cap("close", f"variant {comp.variant} ≠ {subject.variant}")
+    if subject.power_ps and comp.power_ps:
+        pdiff = abs(comp.power_ps - subject.power_ps) / min(comp.power_ps, subject.power_ps)
+        if pdiff > 0.25:
+            v.cap("loose", f"power {comp.power_ps}ps vs {subject.power_ps}ps")
+        elif pdiff > 0.08:
+            v.cap("close", f"power {comp.power_ps}ps vs {subject.power_ps}ps")
 
     # transmission
     if subject.transmission and comp.transmission and subject.transmission != comp.transmission:
@@ -128,7 +140,9 @@ def compare(subject: VehicleIdentity, comp: VehicleIdentity) -> MatchResult:
 
 
 def _generation(subject: VehicleIdentity, comp: VehicleIdentity, v: _Verdict) -> MatchResult | None:
-    sg, cg = subject.generation, comp.generation
+    # a generation guessed from a changeover year still counts as ambiguous here
+    sg = None if len(subject.generation_candidates) > 1 else subject.generation
+    cg = None if len(comp.generation_candidates) > 1 else comp.generation
     if sg and cg:
         if sg != cg:
             return _reject(f"generation {cg} ≠ {sg}")
@@ -160,10 +174,21 @@ def _generation(subject: VehicleIdentity, comp: VehicleIdentity, v: _Verdict) ->
     if not set(ccands) & set(scands):
         return _reject(f"generation {'/'.join(ccands)} vs {'/'.join(scands)}")
     if tuple(sorted(ccands)) == tuple(sorted(scands)):
-        v.cap("close", f"generation ambiguous ({'/'.join(scands)}) on both")
+        same_car = (subject.year and subject.year == comp.year and subject.trim and subject.trim == comp.trim
+                    and subject.engine_cc and comp.engine_cc
+                    and abs(subject.engine_cc - comp.engine_cc) <= 0.05 * subject.engine_cc)
+        if not same_car:
+            # same year, trim and engine: the same car whichever generation it is
+            v.cap("close", f"generation ambiguous ({'/'.join(scands)}) on both")
     else:
         v.cap("loose", f"generation {'/'.join(ccands)} vs {'/'.join(scands)}")
     return None
+
+
+def _unknown(what: str, subject_value, comp_value) -> str:
+    if subject_value is None and comp_value is None:
+        return f"{what} unknown on both"
+    return f"{'subject' if subject_value is None else 'comp'} {what} unknown"
 
 
 def _std_trims(subject: VehicleIdentity, comp: VehicleIdentity, v: _Verdict) -> None:
@@ -181,7 +206,7 @@ def _std_trims(subject: VehicleIdentity, comp: VehicleIdentity, v: _Verdict) -> 
             v.cap("loose", f"subject is a warm {subject.trim}, comparable is std {comp.trim}")
         return
     if subject.trim_tier is None or comp.trim_tier is None:
-        v.cap("close", "trim unknown")
+        v.cap("close", _unknown("trim", subject.trim_tier, comp.trim_tier))
         return
     gap = abs(subject.trim_tier - comp.trim_tier)
     if gap == 1:
@@ -200,7 +225,8 @@ def identity_key(identity: VehicleIdentity) -> str:
     """
     make|model|generation|class|litres|fuel|transmission, '?' for unknown parts. class is
     the perf badge slug for a performance model, "w<tier>-<trim>" for a warm trim, else
-    "t<tier>". e.g. 'volkswagen|golf|mk6|w3-gt|2.0|diesel|manual'.
+    "t<tier>". A generation guessed from a changeover year counts as unknown.
+    e.g. 'volkswagen|golf|mk6|w3-gt|2.0|diesel|manual'.
     """
     if identity.perf_badge:
         cls = identity.perf_badge
@@ -210,7 +236,8 @@ def identity_key(identity: VehicleIdentity) -> str:
         cls = f"t{identity.trim_tier}"
     else:
         cls = None
-    parts = (identity.make, identity.model, identity.generation, cls, _litres(identity.engine_cc),
+    gen = None if len(identity.generation_candidates) > 1 else identity.generation
+    parts = (identity.make, identity.model, gen, cls, _litres(identity.engine_cc),
              identity.fuel, identity.transmission)
     return "|".join(p if p else "?" for p in parts)
 

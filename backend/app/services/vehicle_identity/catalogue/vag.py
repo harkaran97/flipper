@@ -360,7 +360,7 @@ GOLF = M("Golf", "golf cabriolet", "golf cabrio", "golf estate", "golf variant",
 
 GOLF_PLUS = M("Golf Plus", "golf+", "golfplus", gens=(
     G("mk1", "Mk1", (2005, 2014), "1kp", "mk5 plus", "mk6 plus", fl=2009),
-), trims=(VW_S, VW_SE, VW_MATCH, VW_BLUEMOTION, T("Luna", tier=2), T("Sport", tier=3),
+), trims=(VW_S, VW_SE, VW_SEL, VW_MATCH, VW_BLUEMOTION, T("Luna", tier=2), T("Sport", tier=3),
           T("Life", tier=2), T("Escape", tier=3)),
     body=("mpv",), segment="mpv")
 
