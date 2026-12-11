@@ -19,7 +19,9 @@ Notes on choices made here:
   above the base car is a perf_badge trim; on the 911 the base Carrera is one too.
 """
 import re
+from dataclasses import replace
 
+from app.services.vehicle_identity.normalise import normalise
 from app.services.vehicle_identity.schema import Engine, Generation, Make, Model, Trim
 
 # ---------------------------------------------------------------------------
@@ -81,12 +83,49 @@ def P(name: str, *aliases: str, perf: str = "hot", engines: tuple[Engine, ...],
                 excludes=excludes)
 
 
+def _model_prefixed(trims: tuple[Trim, ...], model_aliases: tuple[str, ...]) -> tuple[Trim, ...]:
+    """Tidy trim aliases that start with the model name ("golf r", "cayenne turbo").
+
+    The decoder scans all trim phrases with one regex, so "golf r" would swallow the
+    start of "golf r line" and hide "r line". An alias "<model> <x>" is dropped when
+    "<x>" is itself an alias of the trim; otherwise it becomes a raw regex that refuses
+    the continuations other trims' aliases start with ("golf r" not before "line").
+    """
+    def norm(a: str) -> str:
+        return normalise(a, drop_noise=False)
+
+    prefixes = sorted({norm(a) for a in model_aliases}, key=len, reverse=True)
+    plain = [[norm(a) for a in t.aliases if not a.startswith("re:")] for t in trims]
+    out = []
+    for ti, t in enumerate(trims):
+        new_aliases = []
+        for a in t.aliases:
+            na = norm(a) if not a.startswith("re:") else ""
+            matching = [p for p in prefixes if na.startswith(p + " ")]
+            if not matching:
+                new_aliases.append(a)
+                continue
+            if any(na[len(p) + 1:] in plain[ti] for p in matching):
+                continue
+            rest = na[len(matching[0]) + 1:]
+            conts = sorted({o[len(rest) + 1:].split()[0] for oi, aliases in enumerate(plain) if oi != ti
+                            for o in aliases if o.startswith(rest + " ")})
+            if conts:
+                guard = "|".join(re.escape(c) for c in conts)
+                new_aliases.append(f"re:\\b{re.escape(na)}\\b(?! (?:{guard})\\b)")
+            else:
+                new_aliases.append(a)
+        out.append(replace(t, aliases=_uniq(new_aliases)))
+    return tuple(out)
+
+
 def M(name: str, *aliases: str, gens: tuple[Generation, ...], trims: tuple[Trim, ...] = (),
       body: tuple[str, ...] = ("hatchback",), segment: str | None = None,
       excludes: tuple[str, ...] = (), slug: str | None = None) -> Model:
-    return Model(name, slug or _slug(name), aliases=_uniq((name.lower(),) + aliases),
-                 generations=gens, trims=trims, body_types=body, segment=segment,
-                 excludes=excludes)
+    model_aliases = _uniq((name.lower(),) + aliases)
+    return Model(name, slug or _slug(name), aliases=model_aliases,
+                 generations=gens, trims=_model_prefixed(trims, model_aliases), body_types=body,
+                 segment=segment, excludes=excludes)
 
 
 # ---------------------------------------------------------------------------
@@ -120,7 +159,12 @@ VW_SEL = T("SEL", tier=3)
 VW_DESIGN = T("Design", tier=2)
 VW_SPORT = T("Sport", tier=2)
 VW_EXECUTIVE = T("Executive", tier=3)
-VW_EDITION = T("Edition", tier=3, name_alias=False)
+_EDITION_EX = ("black edition", "special edition", "first edition", "1st edition", "launch edition",
+               "final edition", "match edition", "sport edition", "colour edition", "color edition",
+               "design edition", "matt edition", "ocean edition", "vz edition", "edition 1", "edition 30",
+               "edition 35", "edition 40", "r-line edition", "r line edition", "limited edition",
+               "elegance edition", "fender edition", "style edition", "platinum edition", "se l first edition")
+VW_EDITION = T("Edition", tier=3, excludes=_EDITION_EX)
 
 _VW_PERF = ("gti", "gtd", "gte", "golf r", "polo r", "r32", "clubsport", "tcr", "r black edition",
             "t-roc r", "tiguan r", "arteon r", "touareg r", "golf r black")
@@ -380,7 +424,7 @@ LUPO = M("Lupo", gens=(G("mk1", "Mk1", (1998, 2005), "6x", "6e"),), trims=(
 ), segment="city")
 
 FOX = M("Fox", gens=(G("mk1", "Mk1", (2006, 2011), "5z"),), trims=(
-    T("Urban Fox", "urban", tier=2), T("Fox", "base", tier=1, name_alias=False),
+    T("Urban Fox", "urban", tier=2),
 ), segment="city")
 
 BEETLE = M("Beetle", "new beetle", "beetle cabriolet", "beetle cabrio", gens=(
@@ -453,7 +497,7 @@ PASSAT = M("Passat", "passat estate", "passat alltrack", gens=(
 CC = M("CC", "passat cc", gens=(
     G("mk1", "Mk1", (2008, 2017), "35", "3c cc", fl=2012),
 ), trims=(
-    T("CC", "base", tier=2, name_alias=False), T("GT", tier=3, excludes=("gti",)), VW_RLINE,
+    T("GT", tier=3, excludes=("gti",)), VW_RLINE,
     T("Black Edition", tier=4), T("Turismo", tier=3), T("Sport", tier=3),
     P("V6 4Motion", "v6 4motion", "3.6 v6", engines=(E("3.6 V6 FSI", 3597, "petrol", 300),)),
 ), body=("saloon",), segment="family")
@@ -461,7 +505,7 @@ CC = M("CC", "passat cc", gens=(
 ARTEON = M("Arteon", "arteon shooting brake", gens=(
     G("mk1", "Mk1", (2017, 2024), "3h", fl=2020),
 ), trims=(
-    VW_SE, T("Elegance", tier=3), VW_RLINE, T("R-Line Edition", tier=4), T("Elegance Edition", tier=3),
+    VW_SE, T("Elegance", tier=3), VW_RLINE, T("Elegance Edition", tier=3),
     _black_edition(*_VW_PERF),
     P("R", "arteon r", "r 4motion", "r shooting brake", perf="super", name_alias=False,
       excludes=("r-line", "r line", "rline"), engines=(E("2.0 TSI 320", 1984, "petrol", 320),)),
@@ -472,7 +516,7 @@ ARTEON = M("Arteon", "arteon shooting brake", gens=(
 SCIROCCO = M("Scirocco", gens=(
     G("mk3", "Mk3", (2008, 2017), *_mk(3, "137", "138", "13"), fl=2014),
 ), trims=(
-    T("Scirocco", "base", tier=2, name_alias=False), VW_RLINE, T("Bluemotion", tier=2),
+    VW_RLINE, T("Bluemotion", tier=2),
     T("Sport", tier=2), T("Black Edition", tier=4, excludes=("scirocco r",)),
     T("GT", "gt tsi", "gt tdi", tier=3, perf="warm", excludes=("gts", "gt black"), engines=(
         E("1.4 TSI 160", 1390, "petrol", 160), E("2.0 TSI 200", 1984, "petrol", 200, years=(2008, 2014)),
@@ -513,7 +557,7 @@ SHARAN = M("Sharan", gens=(
     G("mk1", "Mk1", (1995, 2010), "7m", fl=2000),
     G("mk2", "Mk2", (2010, 2021), "7n"),
 ), trims=(
-    VW_S, VW_SE, T("SEL", tier=3), T("Sport", tier=3), T("Highline", tier=3), T("SE Nav", tier=2),
+    VW_S, VW_SE, T("SEL", tier=3), T("Sport", tier=3), T("Highline", tier=3),
     T("Carat", tier=3), T("Escape", tier=3), T("Bluemotion", tier=2),
 ), body=("mpv",), segment="mpv")
 
@@ -561,7 +605,7 @@ T_ROC = M("T-Roc", "t roc", "troc", "t-roc cabriolet", "t roc cabriolet", gens=(
     G("mk2", "Mk2", (2025, 2027), *_mk(2)),
 ), trims=(
     VW_S, VW_SE, VW_LIFE, VW_STYLE, VW_ACTIVE, VW_MATCH, VW_UNITED, VW_RLINE, T("Design", tier=2),
-    T("SEL", tier=3), T("SE L", tier=3, name_alias=False), T("Edition", tier=3, name_alias=False),
+    T("SEL", tier=3), T("SE L", tier=3), VW_EDITION,
     _black_edition(*_VW_PERF),
     T("GT", tier=3, excludes=("gti",)),
     P("R", "t-roc r", "t roc r", "troc r", "r 4motion", perf="super", name_alias=False,
@@ -582,7 +626,7 @@ TOUAREG = M("Touareg", gens=(
     G("mk2", "Mk2", (2010, 2018), *_mk(2, "7p", "typ 7p"), fl=2014),
     G("mk3", "Mk3", (2018, 2027), *_mk(3, "cr7", "typ cr"), fl=2024),
 ), trims=(
-    VW_S, VW_SE, T("Altitude", tier=3), T("Escape", tier=3), VW_RLINE, T("R-Line Tech", tier=4),
+    VW_S, VW_SE, T("Altitude", tier=3), T("Escape", tier=3), VW_RLINE,
     T("Elegance", tier=3), T("Sport", tier=3), _black_edition(*_VW_PERF), T("Hybrid", tier=3),
     P("V8", "4.2 v8", "v8 tdi", "4.2 v8 tdi", perf="warm", gens=("mk1", "mk2"), engines=(
         E("4.2 V8", 4163, "petrol", 310), E("4.2 V8 TDI", 4134, "diesel", 340),
@@ -709,7 +753,7 @@ CADDY = M("Caddy", "caddy maxi", "caddy life", "caddy van", gens=(
     T("Maxi Life", tier=3), T("Black Edition", tier=4), T("Sportline", "sport line", tier=4),
     T("Commerce", tier=2, excludes=("commerce plus",)), T("Commerce Plus", tier=3),
     T("Commerce Pro", tier=3), T("California", "caddy california", tier=3), T("Alltrack", tier=3),
-    T("Style", tier=3), T("Bluemotion", tier=2), T("Edition", tier=3, name_alias=False),
+    T("Style", tier=3), T("Bluemotion", tier=2), VW_EDITION,
 ), body=("van", "mpv"), segment="van")
 
 CRAFTER = M("Crafter", gens=(
@@ -718,7 +762,7 @@ CRAFTER = M("Crafter", gens=(
 ), trims=(
     VW_STARTLINE, VW_TRENDLINE, VW_HIGHLINE, T("CR30", "cr 30", tier=2), T("CR35", "cr 35", tier=2),
     T("CR50", "cr 50", tier=2), T("Commerce", tier=2, excludes=("commerce plus",)),
-    T("Commerce Plus", tier=3), T("Commerce Pro", tier=3), T("Edition", tier=3, name_alias=False),
+    T("Commerce Plus", tier=3), T("Commerce Pro", tier=3), VW_EDITION,
 ), body=("van",), segment="van")
 
 LT = M("LT", "lt35", "lt 35", "lt46", "lt28", gens=(G("mk2", "Mk2", (1996, 2006), "2d"),), body=("van",),
@@ -1051,7 +1095,7 @@ Q8 = M("Q8", "sq8", "rsq8", "rs q8", gens=(G("4m", "4M", (2018, 2027), "4m", "4m
 
 E_TRON = M("e-tron", "etron", "e-tron sportback", "q8 e-tron", "q8 etron", "q8 sportback e-tron", "sq8 e-tron", gens=(
     G("ge", "GE", (2019, 2025), "ge", "mk1", fl=2023),
-), trims=_audi_std("e-tron s", "sq8 e-tron", "sq8 etron") + (
+), trims=_audi_std("sq8 e-tron", "sq8 etron") + (
     T("50", "e-tron 50", "50 quattro", tier=2, name_alias=False),
     T("55", "e-tron 55", "55 quattro", tier=3, name_alias=False),
     P("S", "e-tron s", "etron s", "sq8 e-tron", "sq8 etron", name_alias=False,
@@ -1263,7 +1307,7 @@ SEAT_ATECA = M("Ateca", gens=(G("kh", "KH", (2016, 2027), "kh", "mk1", fl=2020),
 ), body=("suv",), segment="suv", excludes=("cupra ateca",))
 
 ARONA = M("Arona", gens=(G("kj7", "KJ7", (2017, 2027), "kj7", "mk1", fl=2021),), trims=SEAT_STD + (
-    SEAT_XPERIENCE, T("FR Red Edition", tier=4), T("Anniversary", tier=4),
+    SEAT_XPERIENCE, T("Anniversary", tier=4),
 ), body=("suv",), segment="suv")
 
 TARRACO = M("Tarraco", gens=(G("kn", "KN", (2019, 2024), "kn", "mk1"),), trims=SEAT_STD + (SEAT_EHYBRID,),
@@ -1275,7 +1319,9 @@ CORDOBA = M("Cordoba", "cordoba vario", gens=(G("6k", "6K", (1994, 2002), "6k", 
 
 INCA = M("Inca", gens=(G("6k9", "6K9", (1995, 2003), "6k9"),), body=("van",), segment="van")
 
-SEAT = Make("SEAT", "seat", aliases=("seat",), models=(
+# "seat leon" / "seat ibiza" outrank the Cupra make alias in "SEAT Leon Cupra" titles
+# (the decoder prefers the longest make phrase).
+SEAT = Make("SEAT", "seat", aliases=("seat", "seat leon", "seat ibiza", "seat ateca"), models=(
     IBIZA, LEON, AROSA, MII, TOLEDO, ALTEA, EXEO, ALHAMBRA, SEAT_ATECA, ARONA, TARRACO, CORDOBA, INCA,
 ))
 
@@ -1284,7 +1330,7 @@ SEAT = Make("SEAT", "seat", aliases=("seat",), models=(
 # ---------------------------------------------------------------------------
 
 _CUPRA_STD = (
-    T("V1", tier=2), T("V2", tier=3), T("V3", tier=3), T("Base", tier=1, name_alias=False),
+    T("V1", tier=2), T("V2", tier=3), T("V3", tier=3),
     T("e-Hybrid", "ehybrid", "e hybrid", "e-hybrid v1", "e-hybrid v2", tier=3,
       excludes=("vz e-hybrid", "vz ehybrid", "vz1", "vz2", "vz3")),
 )
@@ -1298,7 +1344,8 @@ CUPRA_LEON = M("Leon", "cupra leon", "leon estate", gens=(
           E("2.0 TSI 310", 1984, "petrol", 310), E("2.0 TSI 333", 1984, "petrol", 333),
           E("1.4 eHybrid 245", 1395, "plugin-hybrid", 245), E("1.5 eHybrid 272", 1498, "plugin-hybrid", 272),
       )),
-), body=("hatchback", "estate"), segment="small-family", slug="leon")
+), body=("hatchback", "estate"), segment="small-family", slug="leon",
+    excludes=("seat",))
 
 FORMENTOR = M("Formentor", gens=(G("km", "KM", (2020, 2027), "km", "mk1", fl=2024),), trims=_CUPRA_STD + (
     P("VZ", "vz1", "vz2", "vz3", "vzn", "vz edition", "vz e-hybrid", "vz ehybrid", "re:\\bvz\\s?[1-3]\\b",
@@ -1311,7 +1358,7 @@ FORMENTOR = M("Formentor", gens=(G("km", "KM", (2020, 2027), "km", "mk1", fl=202
       engines=(E("2.5 TFSI 390", 2480, "petrol", 390),)),
 ), body=("suv",), segment="suv")
 
-CUPRA_ATECA = M("Ateca", "cupra ateca", gens=(G("kh", "KH", (2018, 2024), "kh", "mk1", fl=2020),), trims=(
+CUPRA_ATECA = M("Ateca", "cupra ateca", excludes=("seat",), gens=(G("kh", "KH", (2018, 2024), "kh", "mk1", fl=2020),), trims=(
     P("VZ", "cupra ateca", "vz1", "vz2", "vzn", "comfort & sound", "comfort and sound", "special edition",
       "2.0 tsi 300", engines=(E("2.0 TSI 300", 1984, "petrol", 300),)),
 ), body=("suv",), segment="suv", slug="ateca")
@@ -1340,7 +1387,7 @@ CUPRA = Make("Cupra", "cupra", aliases=("cupra",), models=(
 # ---------------------------------------------------------------------------
 
 _SK_PERF = ("vrs", "v rs", "vrs challenge")
-SK_S = T("S", tier=1, name_alias=False, excludes=("se",))
+SK_S = T("S", "s", tier=1, name_alias=False, excludes=("se", "s line"))
 SK_SE = T("SE", tier=2, excludes=("se l", "sel", "se drive", "se technology", "se tech", "se sport",
                                   "se business"))
 SK_SE_DRIVE = T("SE Drive", tier=2)
@@ -1350,7 +1397,7 @@ SK_SE_SPORT = T("SE Sport", tier=2)
 SK_SPORTLINE = T("Sportline", "sport line", "sportline plus", tier=4, excludes=_SK_PERF)
 SK_MONTE = T("Monte Carlo", "montecarlo", "monte-carlo", tier=4, excludes=_SK_PERF)
 SK_LK = T("Laurin & Klement", "laurin and klement", "laurin klement", "l&k", "l & k", "lk", tier=4)
-SK_EDITION = T("Edition", tier=3, name_alias=False)
+SK_EDITION = VW_EDITION
 SK_ELEGANCE = T("Elegance", tier=3)
 SK_AMBIENTE = T("Ambiente", tier=2)
 SK_CLASSIC = T("Classic", tier=1)
@@ -1399,7 +1446,7 @@ OCTAVIA = M("Octavia", "octavia estate", "octavia hatch", "octavia vrs", "octavi
 ), trims=(
     SK_S, SK_SE, SK_SE_L, SK_SE_TECH, SK_SE_DRIVE, SK_SE_SPORT, SK_CLASSIC, SK_AMBIENTE, SK_ELEGANCE,
     SK_LK, SK_SCOUT, SK_GREENLINE, SK_SPORTLINE, SK_EDITION, SK_FIRST, SK_BLACK, SK_SELECTION, SK_IV,
-    T("SE Business", tier=2), T("Hatch", tier=1, name_alias=False), T("Design", tier=2),
+    T("SE Business", tier=2), T("Design", tier=2),
     P("vRS", "v rs", "octavia vrs", "vrs challenge", "vrs 245", "vrs 230", "vrs estate", "vrs tdi", "rs", "rs 245",
       engines=(
           E("1.8T vRS 180", 1781, "petrol", 180, years=(2001, 2005)),
@@ -1462,7 +1509,7 @@ SCALA = M("Scala", gens=(G("nw1", "NW1", (2019, 2027), "nw1", "mk1", fl=2024),),
 
 CITIGO = M("Citigo", "citigo e iv", "citigo-e", gens=(G("nf", "NF", (2012, 2020), "nf", "aa", fl=2017),), trims=(
     SK_S, SK_SE, SK_SE_L, SK_MONTE, SK_COLOUR, T("Sport", tier=3, excludes=("se sport",)),
-    T("GreenTech", "green tech", tier=2), T("Edition", tier=3, name_alias=False),
+    T("GreenTech", "green tech", tier=2), VW_EDITION,
     T("e iV", "citigo e iv", "e-iv", "eiv", "citigo-e", tier=3, name_alias=False,
       engines=(E("e iV 83", None, "electric", 83),)),
 ), segment="city")
@@ -1475,7 +1522,7 @@ YETI = M("Yeti", "yeti outdoor", gens=(G("5l", "5L", (2009, 2017), "5l", "mk1", 
 
 RAPID = M("Rapid", "rapid spaceback", gens=(G("nh", "NH", (2013, 2019), "nh", "nh3", "mk1", fl=2017),), trims=(
     SK_S, SK_SE, SK_SE_L, SK_SE_TECH, SK_SE_SPORT, SK_ELEGANCE, SK_MONTE, SK_GREENLINE,
-    T("Spaceback", tier=2, name_alias=False), T("Sport", tier=3, excludes=("se sport",)),
+    T("Sport", tier=3, excludes=("se sport",)),
 ), segment="small-family")
 
 ROOMSTER = M("Roomster", gens=(G("5j7", "5J7", (2006, 2015), "5j7", "mk1", fl=2010),), trims=(
@@ -1528,7 +1575,7 @@ _911_TURBO_EX = ("turbo", "gt3", "gt2", "gts")
 
 PORSCHE_911 = M("911", "porsche 911", "carrera", "911 carrera", "911 turbo", "911 gt3", "911 targa", gens=_911_GENS,
                 trims=(
-    P("Carrera", "carrera 2", "c2", "911 carrera", "carrera coupe", "carrera cabriolet", engines=(
+    P("Carrera", "carrera 2", "c2", "carrera coupe", "carrera cabriolet", engines=(
         E("3.6 Carrera 272", 3600, "petrol", 272, years=(1994, 1995)),
         E("3.6 Carrera 285", 3600, "petrol", 285, years=(1996, 1998)),
         E("3.4 Carrera 300", 3387, "petrol", 300, years=(1998, 2001)),
@@ -1539,7 +1586,7 @@ PORSCHE_911 = M("911", "porsche 911", "carrera", "911 carrera", "911 turbo", "91
         E("3.0 Carrera 370", 2981, "petrol", 370, years=(2016, 2019)),
         E("3.0 Carrera 385", 2981, "petrol", 385, years=(2019, 2024)),
         E("3.0 Carrera 394", 2981, "petrol", 394, years=(2024, 2027)),
-    ), excludes=_911_TURBO_EX),
+    ), excludes=_911_TURBO_EX + ("carrera s", "carrera 4", "carrera t", "c2s", "c4", "c4s")),
     P("Carrera S", "c2s", "carrera 2s", "carrera s cabriolet", engines=(
         E("3.6 Carrera S 285", 3600, "petrol", 285, years=(1996, 1998)),
         E("3.8 Carrera S 355", 3824, "petrol", 355, years=(2004, 2008)),
