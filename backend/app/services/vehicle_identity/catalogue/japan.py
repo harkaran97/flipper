@@ -1770,7 +1770,9 @@ _EVO_EXCL = ("fq", "mr", "tme", "makinen", "fq-300", "fq-320", "fq-330", "fq-340
 def _evo(num: int, slug_suffix: str, gen: str, ps: int, years: tuple[int, int], *extra: str,
          excludes: tuple[str, ...] = _EVO_EXCL) -> Trim:
     r = _ROMAN[num]
-    aliases = (f"evo {r}", f"evo {num}", f"evolution {r}", f"evolution {num}", f"lancer evolution {r}", *extra)
+    # bare "evo" / "evolution" resolve by year (generation and the trim's years)
+    aliases = (f"evo {r}", f"evo {num}", f"evolution {r}", f"evolution {num}", f"lancer evolution {r}", *extra,
+               "evo", "evolution", "lancer evo", "lancer evolution")
     return P(f"Evo {r.upper()}", f"evo-{slug_suffix}", *aliases, perf="super", gens=(gen,), excludes=excludes,
              years=years, engines=(E(f"2.0 4G63T Evo {r.upper()}", 1997, "petrol", ps, _4G63, "4g63t", years=years),))
 

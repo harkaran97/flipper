@@ -50,10 +50,16 @@ _DASHES_RE = re.compile(r"[‐-―−⁃﹘﹣－]")
 _THOUSANDS_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 _PRICE_RE = re.compile(r"[£$€]\s?\d[\d.]*\s?k?\b|\b\d+\s?(?:gbp|pounds)\b|\bono\b|\bovno\b")
 _MILEAGE_RE = re.compile(r"\b\d[\d.]*\s?k?\s?(?:miles|mile|mls|mi)\b|\b\d{2,3}\s?k\b")
+_MOT_KEY = r"(?:until|till|til|to|expires|expiry|expiring|due|ends|exp|valid|-)"
+_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*"
+# "MOT until June 2025", "MOT 06/2025", "mot feb 27": the date after MOT is not the car's
+# year. A bare "MOT 2023" / "MOT 24 plate" is left alone (it may well be the car's year).
 _MOT_DATE_RE = re.compile(
-    r"\bmot\b(?:\s*(?:until|till|til|to|expires|expiry|due|ends|exp|valid|-)\b)*\s*"
-    r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s*)?"
-    r"(?:\d{1,2}\s*[/. ]\s*)?(?:\d{1,2}\s*[/. ]\s*)?(?:20\d{2}|\d{2})?")
+    r"\bmot\b(?:"
+    r"(?:\s*" + _MOT_KEY + r"\b)+\s*(?:" + _MONTH + r"\s*)?(?:\d{1,2}\s*[/. ]\s*){0,2}(?:20\d{2}|\d{2})?"
+    r"|\s*" + _MONTH + r"\s*(?:\d{1,2}\s*[/. ]\s*)?(?:20\d{2}|\d{2})?"
+    r"|\s*\d{1,2}\s*[/. ]\s*(?:\d{1,2}\s*[/. ]\s*)?20\d{2}"
+    r")?")
 _ABBREV_RE = re.compile(r"\b([a-z])\.(?=[a-z]\b)")
 _NON_WORD_RE = re.compile(r"[^a-z0-9.@ ]+")
 _STRAY_DOT_RE = re.compile(r"(?<!\d)\.|\.(?!\d)")
@@ -190,13 +196,6 @@ def split_glued(text: str, vocabulary: frozenset[str], joined: dict[str, str] | 
     out = []
     changed = False
     for word in text.split(" "):
-        if len(word) >= 4 and word in vocabulary and word not in model_words and word not in _NO_SPLIT:
-            # a glued "model + badge" alias ("golfr"): split it so the model is found too
-            parts = _split_word(word, vocabulary, joined, model_words)
-            if parts and parts[0] in model_words and len(parts) == 2:
-                out.extend(parts)
-                changed = True
-                continue
         if len(word) >= 4 and word not in vocabulary and word not in _NO_SPLIT and "." not in word:
             if word in joined:
                 out.append(joined[word])
@@ -220,7 +219,7 @@ def _split_word(word: str, vocabulary: frozenset[str], joined: dict[str, str],
 
     def consider(cand: list[str]):
         nonlocal best
-        if max(len(p) for p in cand) < 3:
+        if max(len(p) for p in cand) < 3 and not any(c.isdigit() for c in cand[0]):
             return
         if best is None or (len(cand), -len(cand[0])) < (len(best), -len(best[0])):
             best = cand

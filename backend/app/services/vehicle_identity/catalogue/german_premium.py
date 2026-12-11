@@ -219,6 +219,8 @@ ONE_SERIES = _bmw_model(
         _perf("1M Coupe", "1m", ("1m", "1m coupe", "1 m coupe", "1 series m", "1 series m coupe", "1 m"),
               "super", (_e("1M 3.0 N54", 2979, "petrol", 340, (2011, 2012), ("n54",)),),
               generations=("e87",)),
+        _perf("130i", "130i", ("130i", "130 i"), "hot",
+              (_e("130i 3.0 N52", 2996, "petrol", 265, (2005, 2011), ("n52",)),), generations=("e87",)),
         _perf("M135i", "m135i", ("m135i", "m135 i", "m135", "m 135i", "m135i xdrive"), "hot", (
             _e("M135i 3.0 N55", 2979, "petrol", 320, (2012, 2016), ("n55",)),
             _e("M135i 2.0", 1998, "petrol", 306, (2019, 2024)),

@@ -78,6 +78,10 @@ _COMMON_WORDS = frozenset({
 })
 
 _YEAR_RE = re.compile(r"(?<![a-z0-9.])(19[89]\d|20[0-2]\d)(?![a-z0-9]|\.\d)")
+_BARE_PLATE_RE = re.compile(
+    r"(?<![a-z0-9.])(\d{2})(?![a-z0-9]|\.\d)(?!\s(?:speed|spd|sp|door|doors|dr|seat|seats|seater|month|months|"
+    r"mth|mths|valve|v|k|miles|mile|owner|owners|keys|key|stamps|services|years|yrs|days|inch|in|mpg|ps|bhp|hp|"
+    r"plus|x|percent|reg|plate)\b)")
 _PLATE_RE = re.compile(r"(?<![a-z0-9.])(\d{2})\s?(?:reg|plate)(?![a-z0-9])")
 _LITRES_RE = re.compile(r"(?<![a-z0-9.])([0-7]\.\d)(?![\d.])")
 _CC_RE = re.compile(r"(?<![a-z0-9.])(\d{3,4})cc(?![a-z0-9])")
@@ -208,7 +212,7 @@ class _Index:
             excl: list[re.Pattern | None] = []
             codes: dict[str, set[int]] = {}
             for oi, model in enumerate(make.models):
-                for p in _alias_phrases(model.aliases, model.name, model.slug):
+                for p in _model_alias_phrases(model):
                     phrases.setdefault(p, []).append(oi)
                     global_model.setdefault(p, set()).add((mi, oi))
                     vocab.update(p.split())
@@ -269,6 +273,21 @@ class _Index:
         return split_glued(normalise(str(raw)), self.vocab, self.joined, self.model_words)
 
 
+_GLUED_CODE_RE = re.compile(r"([a-z]{2,3})(\d{1,3})")
+
+
+def _model_alias_phrases(model: Model) -> list[str]:
+    """A model's alias phrases plus spaced forms of glued codes: 'xc60' → 'xc 60', 'cx5' → 'cx 5'."""
+    out = _alias_phrases(model.aliases, model.name, model.slug)
+    for p in list(out):
+        m = _GLUED_CODE_RE.fullmatch(p)
+        if m:
+            spaced = f"{m.group(1)} {m.group(2)}"
+            if spaced not in out:
+                out.append(spaced)
+    return out
+
+
 def _alias_phrases(aliases, name: str, slug: str, min_len: int = 1) -> list[str]:
     out = []
     for a in (*aliases, name, slug.replace("-", " ")):
@@ -318,21 +337,32 @@ def _best_owner(found: list[tuple[str, tuple, int]]):
     when different owners tie at the top."""
     if not found:
         return None
-    top = max(f[2] for f in found)
-    best = [f for f in found if f[2] == top]
-    if len({f[1] for f in best}) != 1:
+    score: dict = {}
+    for f in found:
+        st, n = score.get(f[1], (0, 0))
+        score[f[1]] = (max(st, f[2]), n + 1)
+    ranked = sorted(score.items(), key=lambda kv: kv[1], reverse=True)
+    if len(ranked) > 1 and ranked[0][1] == ranked[1][1]:
         return None
-    phrase = max(best, key=lambda f: len(f[0]))[0]
-    return phrase, best[0][1]
+    owner = ranked[0][0]
+    phrase = max((f for f in found if f[1] == owner), key=lambda f: (f[2], len(f[0])))[0]
+    return phrase, owner
 
 
 def _model_vocab(model: Model) -> list[str]:
     out = []
     for g in model.generations:
         out.extend(_alias_phrases(g.aliases, g.name, g.slug))
+        for e in g.engines:
+            out.extend(p for p in _alias_phrases(e.aliases, e.label, "") if _is_code(p))
     for t in model.trims:
         out.extend(_alias_phrases(t.aliases, t.name, t.slug))
+        for e in t.engines:
+            out.extend(p for p in _alias_phrases(e.aliases, e.label, "") if _is_code(p))
     return out
+
+
+_NUMBERISH_RE = re.compile(r"[\d ]+|\d{1,2}v|\d\.\d( \d{1,2}v)?")
 
 
 def _compile_model(model: Model) -> _ModelIndex:
@@ -345,10 +375,12 @@ def _compile_model(model: Model) -> _ModelIndex:
     trim_raw: list[tuple[re.Pattern, int]] = []
     trim_excludes: list[re.Pattern | None] = []
     for ti, t in enumerate(model.trims):
-        explicit = set(_alias_phrases(t.aliases, "", ""))
-        for p in _alias_phrases(t.aliases, t.name, t.slug):
-            if p not in explicit and p.replace(" ", "").isdigit():
-                continue                     # a bare number ('75') only when listed as an alias
+        # the trim's name / slug count as aliases too, except bare numbers and valve counts
+        # ("75", "16v": a "16v" Clio trim aliased "clio 16v" must not fire on every "1.2 16v")
+        explicit = _alias_phrases(t.aliases, "", "")
+        phrases = explicit + [p for p in _alias_phrases((), t.name, t.slug)
+                              if p not in explicit and not _NUMBERISH_RE.fullmatch(p)]
+        for p in phrases:
             trim_phrases.setdefault(p, []).append(ti)
         for a in t.aliases:
             if a.startswith("re:"):
@@ -616,11 +648,18 @@ def decode(title: str | None, specifics: dict | list | None = None, make_hint: s
         if v))
     hint_n = idx.text(model_hint)
 
+    pre_year = _spec_year(_get(spec, "year", "registration year", "year of manufacture", "model year"))
+    if not pre_year and year_hint:
+        try:
+            pre_year = int(year_hint) if 1980 <= int(year_hint) <= _CURRENT_YEAR_MAX else None
+        except (TypeError, ValueError):
+            pre_year = None
+
     # make
     mi, make_text = _decode_make(idx, spec, title_n, sp_model_n, hint_n, make_hint)
     oi, model_text = None, None
     if mi is None:
-        mi, oi, model_text = _infer_make_model(idx, (sp_model_n, title_n, hint_n))
+        mi, oi, model_text = _infer_make_model(idx, (sp_model_n, title_n, hint_n), pre_year)
         if mi is not None:
             make_text = "inferred from " + model_text
     if mi is None:
@@ -632,7 +671,7 @@ def decode(title: str | None, specifics: dict | list | None = None, make_hint: s
 
     # model
     if oi is None:
-        oi, model_text = _decode_model(idx, mi, (sp_model_n, title_n, hint_n))
+        oi, model_text = _decode_model(idx, mi, (sp_model_n, title_n, hint_n), pre_year)
     if oi is None:
         _fill_generic(ident, spec, title_n, year_hint, [])
         return ident
@@ -660,6 +699,12 @@ def _decode_make(idx: _Index, spec: dict, title_n: str, sp_model_n: str, hint_n:
         if not text:
             continue
         matches = _drop_contained(_find(idx.make_re, idx.make_phrases, text))
+        if text is title_n and len(matches) > 1:
+            # "Fiat 500 Lounge Abarth replica": a make word next to a veto word / negation
+            negated = _negated_spans(text)
+            kept = [m for m in matches if not (_PERF_VETO_RE.match(text, m.end) or
+                                               any(s <= m.start < e for s, e in negated))]
+            matches = kept or matches
         if not matches:
             continue
         best = None
@@ -697,8 +742,9 @@ def _make_word_is_trim(idx: _Index, text: str, make_matches: list[_Match]) -> tu
     return None
 
 
-def _infer_make_model(idx: _Index, texts) -> tuple[int | None, int | None, str | None]:
-    """Make (and model) from a model alias or code-like phrase unique to one make."""
+def _infer_make_model(idx: _Index, texts, year: int | None = None) -> tuple[int | None, int | None, str | None]:
+    """Make (and model) from a model alias or code-like phrase unique to one make; a model
+    name shared by two makes ("Leon": SEAT and Cupra) is settled by the year and the trims."""
     for text in texts:
         if not text or idx.infer_re is None:
             continue
@@ -709,12 +755,52 @@ def _infer_make_model(idx: _Index, texts) -> tuple[int | None, int | None, str |
             return mi, oi, phrase
         if found and len({f[1][0] for f in found}) == 1:
             return found[0][1][0], None, found[0][0]
+        if not found and idx.all_model_re is not None:
+            hits = [m for m in _find(idx.all_model_re, idx.all_model_phrases, text)
+                    if len(m.text) >= 3 and m.text not in _COMMON_WORDS and not m.text.isdigit()]
+            owners = {o for m in hits for o in m.owners}
+            if 1 < len(owners) <= 4:
+                y = year or _rough_year(text, [(m.start, m.end) for m in hits])
+                fit = [o for o in owners if _model_fits_year(idx.makes[o[0]].models[o[1]], y)] or list(owners)
+                if len(fit) > 1:
+                    scored = [(len(_trim_matches(idx.model_index(*o), text)), o) for o in fit]
+                    top = max(sc for sc, _ in scored)
+                    fit = [o for sc, o in scored if sc == top]
+                if len(fit) == 1:
+                    mi, oi = fit[0]
+                    return mi, oi, next(m.text for m in hits if fit[0] in m.owners)
     return None, None, None
 
 
-def _decode_model(idx: _Index, mi: int, texts) -> tuple[int | None, str | None]:
+_BODY_WORDS = frozenset({
+    "convertible", "cabriolet", "cabrio", "coupe", "estate", "saloon", "hatch", "hatchback", "tourer",
+    "touring", "roadster", "spider", "spyder", "van", "pickup", "pick up", "mpv", "suv", "sportback",
+    "shooting brake", "limousine", "wagon", "combi", "kombi", "sw",
+})
+
+
+def _model_fits_year(model: Model, year: int | None) -> bool:
+    return year is None or not model.generations or any(_gen_years_ok(g, year) for g in model.generations)
+
+
+def _rough_year(text: str, skip: list[tuple[int, int]]) -> int | None:
+    for m in _YEAR_RE.finditer(text):
+        if not _covered(skip, m.start(1), m.end(1)):
+            return int(m.group(1))
+    return None
+
+
+def _decode_model(idx: _Index, mi: int, texts, year: int | None = None) -> tuple[int | None, str | None]:
+    """
+    The model of make `mi` named in the first of `texts` that names one. Of several
+    candidates: one whose generations cover the year beats one that doesn't ("Aygo X
+    2015" is an Aygo, not the 2022 Aygo X), a body word ("Cabriolet") or a year-like
+    alias ("2008") loses to a real model name, then the model whose trims explain the
+    other words ("DB7 Vantage"), then the longest alias, then the earliest.
+    """
     rx, phrases, excl = idx.model_res[mi], idx.model_phrases[mi], idx.model_excludes[mi]
     eff = idx.model_eff_len[mi]
+    models = idx.makes[mi].models
     for text in texts:
         if not text:
             continue
@@ -728,15 +814,30 @@ def _decode_model(idx: _Index, mi: int, texts) -> tuple[int | None, str | None]:
         if not cands:
             continue
         if len({oi for oi, _ in cands}) > 1:
-            # 'DB7 Vantage': prefer the model whose trims explain the other models' words
+            y = year or _rough_year(text, [(c[1].start, c[1].end) for c in cands])
+
             def explains(c):
                 cm = idx.model_index(mi, c[0])
                 return any(o[1].text in cm.trim_phrases for o in cands if o[0] != c[0] and o[1] is not c[1])
-            best = max(cands, key=lambda c: (not _YEAR_RE.fullmatch(c[1].text), explains(c),
+            best = max(cands, key=lambda c: (_model_fits_year(models[c[0]], y), c[1].text not in _BODY_WORDS,
+                                             not _YEAR_RE.fullmatch(c[1].text), explains(c),
                                              eff.get(c[1].text, len(c[1].text)), -c[1].start))
         else:
             best = max(cands, key=lambda c: (eff.get(c[1].text, len(c[1].text)), -c[1].start))
         return best[0], best[1].text
+    # a glued "model + badge" word ("golfr", "polgti"): the model alias starts the word
+    for text in texts:
+        if not text:
+            continue
+        for word in text.split(" "):
+            if len(word) < 4 or word in phrases:
+                continue
+            for p, owners in phrases.items():
+                if len(p) >= 3 and " " not in p and word.startswith(p) and len(word) > len(p):
+                    rest = word[len(p):]
+                    for oi in owners:
+                        if rest in idx.model_index(mi, oi).trim_phrases:
+                            return oi, p
     # a code-like trim / engine / generation phrase unique to one model ("320 d", "c220")
     crx, codes = idx.make_codes_re[mi], idx.make_codes[mi]
     for text in texts:
@@ -833,13 +934,14 @@ def _pick_trim(cm: _ModelIndex, matches: list[_Match], gen: str | None, year: in
     if not fitting:
         fitting = [c for c in cands if _trim_ok(trims[c[0]], gen, None)] or cands
     ti, m = max(fitting, key=lambda c: (not c[1].in_model, trims[c[0]].perf_badge, _is_perf(trims[c[0]]),
-                                         trims[c[0]].performance == "warm", len(c[1].text), trims[c[0]].tier, -c[1].start))
+                                         trims[c[0]].performance == "warm", len(c[1].text), trims[c[0]].tier,
+                                         (trims[c[0]].years or (0, 0))[0], -c[1].start))
     return ti, m.text
 
 
 def _distinctive_engine_phrase(p: str) -> bool:
     """An engine phrase that can name a trim: has a power figure or code, not just '2.0 tsi'."""
-    rest = re.sub(r"\d\.\d", " ", p)
+    rest = re.sub(r"\d\.\d|\b\d{1,2}v\b", " ", p)
     return any(c.isdigit() for c in rest)
 
 
@@ -1033,11 +1135,25 @@ def _title_year(title_n: str, taken: list[tuple[int, int]]) -> int | None:
             return y
     m = _PLATE_RE.search(title_n)
     if m:
-        n = int(m.group(1))
-        if 2 <= n <= 30:
-            return 2000 + n
-        if 51 <= n <= 80:
-            return 2000 + n - 50
+        y = _plate_year(int(m.group(1)))
+        if y:
+            return y
+    # a bare UK plate number: "09 Golf", "Polo GTi 10", "'07"
+    for m in _BARE_PLATE_RE.finditer(title_n):
+        if _covered(taken, m.start(1), m.end(1)):
+            continue
+        y = _plate_year(int(m.group(1)))
+        if y:
+            return y
+    return None
+
+
+def _plate_year(n: int) -> int | None:
+    """UK registration plate age identifier → year: 09 → 2009 (March), 59 → 2009 (September)."""
+    if 2 <= n <= _CURRENT_YEAR_MAX - 2000:
+        return 2000 + n
+    if 51 <= n <= _CURRENT_YEAR_MAX - 1950:
+        return 2000 + n - 50
     return None
 
 

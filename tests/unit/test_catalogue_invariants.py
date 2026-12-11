@@ -6,7 +6,7 @@ and on the real one (catalogue.all_makes()): slug formats and uniqueness, make a
 that would make make-detection ambiguous, performance trims with engines, sane years,
 valid enum values, trim → generation references, aliases that survive normalisation,
 and round trips through the decoder ("<make> <model>" decodes to that model;
-"<make> <model> <perf trim>" decodes to that trim).
+"<make> <model> <perf trim alias>" decodes to that trim).
 
 Run from the repo root:
     python3 -m pytest tests/unit/test_catalogue_invariants.py -q
@@ -229,7 +229,8 @@ def test_performance_trim_round_trip(makes):
                 year = gens[t.generations[0]].years[0]
             else:
                 year = None
-            title = " ".join(str(p) for p in (year, make.name, model.name, t.name) if p)
+            label = next((a for a in t.aliases if not a.startswith("re:")), t.name)
+            title = " ".join(str(p) for p in (year, make.name, model.name, label) if p)
             ident = decode(title, catalogue=makes)
             if ident.perf_badge != t.slug:
                 problems.append(f"{title!r} → trim {ident.trim} badge {ident.perf_badge}")

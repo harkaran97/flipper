@@ -344,7 +344,7 @@ MONDEO = _m(
             _e("2.5 Duratec V6 ST24", 2544, "petrol", 170, "2.5 v6"),)),
         _p("ST200", "st200", "st 200", gens=("mk2",), engines=(
             _e("2.5 Duratec V6 ST200", 2544, "petrol", 205, "2.5 v6"),)),
-        _p("ST220", "st220", "st 220", "st-220", gens=("mk3",), engines=(
+        _p("ST220", "st220", "st 220", "st-220", "mondeo st", "st", gens=("mk3",), engines=(
             _e("3.0 Duratec V6 ST220", 2967, "petrol", 226, "3.0 v6"),)),
         _p("ST TDCi", "st tdci", "st diesel", "st 2.2 tdci", slug="st-tdci", gens=("mk3",), perf="warm",
            engines=(_e("2.2 TDCi ST", 2198, "diesel", 155, "2.2 tdci"),)),
@@ -1654,6 +1654,11 @@ CLIO = _m(
                     _e("1.6 Turbo 200 EDC", 1618, "petrol", 200, "1.6t", "1.6 turbo", years=(2013, 2018)))),
         _p("Renaultsport 220 Trophy", "220 trophy", "trophy 220", "rs 220", "rs220", "rs trophy", slug="rs-220-trophy",
            gens=("clio-4",), engines=(_e("1.6 Turbo 220 EDC", 1618, "petrol", 220, "1.6t"),)),
+        # a bare "RS" / "Renaultsport" with no number: a generic Renaultsport (any generation)
+        _p("Renaultsport", "rs", "r s", "renaultsport", "renault sport", "clio rs", "rs cup", slug="renaultsport",
+           gens=("clio-2", "clio-3", "clio-4"), excludes=("rs line", "r s line"), engines=(
+               _e("2.0 16v Renaultsport", 1998, "petrol", 182, years=(2000, 2012)),
+               _e("1.6 Turbo Renaultsport", 1618, "petrol", 200, years=(2013, 2019)))),
     ),
     ("hatchback", "estate"), "supermini", excludes=("clio van",),
 )
@@ -1702,6 +1707,10 @@ MEGANE = _m(
            engines=(_e("1.8 TCe 280", 1798, "petrol", 280, "1.8 tce"),)),
         _p("RS 300 Trophy", "300 trophy", "trophy 300", "rs 300", "rs300", "rs trophy", "trophy edc", slug="rs-300-trophy",
            gens=("megane-4",), excludes=_MEG_RS_EXCL, engines=(_e("1.8 TCe 300", 1798, "petrol", 300, "1.8 tce"),)),
+        _p("Renaultsport", "rs", "r s", "renaultsport", "renault sport", "megane rs", "rs cup", slug="renaultsport",
+           gens=("megane-2", "megane-3", "megane-4"), excludes=("rs line", "r s line"), engines=(
+               _e("2.0 Turbo Renaultsport", 1998, "petrol", 250, years=(2004, 2016)),
+               _e("1.8 TCe Renaultsport", 1798, "petrol", 280, years=(2018, 2023)))),
     ),
     ("hatchback", "estate", "saloon", "coupe", "convertible"), "small-family",
     excludes=("scenic", "megane scenic", "e-tech electric", "etech electric", "megane e-tech electric"),
@@ -2403,7 +2412,8 @@ S70 = _m("S70", "s70", ("s70",), (_g("mk1", "S70", 1997, 2000, *_mk(1)),),
 VOLVO_850 = _m("850", "850", ("850",), (_g("mk1", "850", 1992, 1997, *_mk(1)),),
                (_VO_S, _VO_SE, _t("GLT", tier=2), _t("CD", tier=3),
                 _p("T5", "t5", "850 t5", perf="warm", excludes=("t5-r", "t5r", "t-5r"), engines=(_e("2.3 T5", 2319, "petrol", 225, "t5"),)),
-                _p("T5-R", "t5-r", "t5r", "t-5r", "850r", "850 r", slug="t5-r", engines=(
+                _p("T5-R", "t5-r", "t5r", "t-5r", "850r", "850 r", slug="t5-r",
+                   excludes=("r design", "r-design", "rdesign"), engines=(
                     _e("2.3 T5-R", 2319, "petrol", 240, "t5-r", years=(1995, 1995)), _e("2.3 850 R", 2319, "petrol", 250, "850r", years=(1996, 1997))))),
                ("saloon", "estate"), "family")
 XC40 = _m("XC40", "xc40", ("xc40", "ex40", "c40", "ec40"),
