@@ -1,3 +1,9 @@
+"""
+eBay stub adapter: canned listings, comparables, parts, Marketplace Insights sales
+and getItem statuses, so the whole pipeline runs with no eBay credentials (EBAY_STUB=true).
+"""
+from datetime import datetime, timedelta
+
 from app.adapters.base import (
     BaseListingsAdapter,
     BasePartsAdapter,
@@ -6,6 +12,7 @@ from app.adapters.base import (
     RawListing,
     SoldListing,
 )
+from app.adapters.ebay.insights import ItemStatus, SoldObservation, legacy_item_id
 
 
 class EbayStubAdapter(BaseListingsAdapter, BaseSoldAdapter, BasePartsAdapter):
@@ -241,6 +248,58 @@ class EbayStubAdapter(BaseListingsAdapter, BaseSoldAdapter, BasePartsAdapter):
         """(year, mileage) — see fetch_comparable_details."""
         d = await self.fetch_comparable_details(item_id)
         return d["year"], d["mileage"]
+
+    # Stub Marketplace Insights sales: (title suffix, sold price pence, days ago, year offset, mileage).
+    # Seven ordinary sales plus a spares car and a cherished-plate outlier, so callers still clean.
+    STUB_SALES: list[tuple[str, int, int, int, int]] = [
+        ("full service history", 345000, 4, 0, 72000),
+        ("12 months MOT", 362000, 9, 0, 65000),
+        ("one owner", 371000, 15, 1, 58000),
+        ("cambelt done", 338000, 22, -1, 81000),
+        ("px to clear", 329000, 31, 0, 88000),
+        ("low miles", 399000, 44, 1, 49000),
+        ("2 keys", 355000, 60, 0, 70000),
+        ("spares or repair", 140000, 12, 0, 120000),
+        ("cherished plate", 1350000, 27, 0, 60000),
+    ]
+
+    async def search_sold_items(self, make: str, model: str, lookback_days: int | None = None,
+                                now: datetime | None = None) -> list[SoldObservation]:
+        """Stub eBay Marketplace Insights: realistic UK sales of make/model in the lookback window."""
+        if not make or not model or make.lower() == "unknown" or model.lower() == "unknown":
+            return []
+        now = now or datetime.utcnow()
+        days = lookback_days or 90
+        base = next((v for v in self.STUB_VEHICLE_DATA.values()
+                     if v["make"].lower() == make.lower() and v["model"].lower() == model.lower()), {})
+        base_year = base.get("year", 2015)
+        slug = f"{make}_{model}".lower().replace(" ", "_")
+        sales = []
+        for n, (suffix, price, ago, year_offset, mileage) in enumerate(self.STUB_SALES, start=1):
+            if ago > days:
+                continue
+            year = base_year + year_offset
+            title = f"{year} {make} {model} {mileage // 1000}k miles {suffix}"
+            legacy = f"{990000000000 + n}"
+            sales.append(SoldObservation(
+                title=title, url=f"https://www.ebay.co.uk/itm/{legacy}", source="ebay_insights",
+                end_reason="sold", sold_price_pence=price, sold_at=now - timedelta(days=ago),
+                item_id=f"v1|{legacy}|0", make=make, model=model, year=year, mileage=mileage,
+                engine_cc=base.get("engine_cc"), fuel=base.get("fuel_type"),
+                transmission=base.get("transmission"), confidence=1.0,
+                extra={"total_sold_quantity": 1, "stub_ref": f"sold_stub_{slug}_{n:03d}"},
+            ))
+        return sales
+
+    async def fetch_item_status(self, item_id: str, now: datetime | None = None) -> ItemStatus:
+        """Stub Browse getItem: ids ending in an even digit have ended (yesterday), odd ones are live."""
+        now = now or datetime.utcnow()
+        last = legacy_item_id(item_id)[-1:]
+        if last.isdigit() and int(last) % 2 == 0:
+            return ItemStatus("ended", now - timedelta(days=1))
+        if last.isdigit():
+            return ItemStatus("live", None)
+        return ItemStatus("unknown", None)
 
     async def search_parts(self, part_name: str, vehicle: str) -> list[PartListing]:
         return [
