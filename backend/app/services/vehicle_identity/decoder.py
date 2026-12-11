@@ -44,11 +44,23 @@ _CURRENT_YEAR_MAX = 2027
 
 # Words that, right after a performance badge, mean the car is not that model.
 _PERF_VETO_RE = re.compile(
-    r"\s(?:replica|rep|look|looks|lookalike|style|styled|wheels|wheel|alloys|alloy|rims|kit|"
-    r"bodykit|body kit|bumper|bumpers|seats|seat|spoiler|badge|badges|badged|grille|grill|"
-    r"conversion|clone|exhaust|front end|interior|steering|replica)(?![a-z0-9])")
-# A badge preceded by these words is not the car either ("not a GTI", "GTI-look").
-_PERF_VETO_BEFORE_RE = re.compile(r"(?:\bnot a|\bnot|\bfake|\breplica|\bwith)\s$")
+    r"\s(?:replica|rep|look|looks|lookalike|look alike|wannabe|style|styled|styling|wheels|wheel|"
+    r"alloys|alloy|rims|kit|bodykit|body kit|bumper|bumpers|seats|seat|spoiler|badge|badges|badged|"
+    r"grille|grill|conversion|converted|clone|exhaust|front end|interior|steering|mirrors|"
+    r"skirts|splitter|diffuser|decals|stickers|engine swap|swap)(?![a-z0-9])")
+# A badge preceded by these words is not the car either ("GTI-look", "with GTI wheels").
+_PERF_VETO_BEFORE_RE = re.compile(r"(?:\bfake|\breplica|\brep|\bwith|\blike|\bfaux)\s$")
+# Negations: the next three words name what the car is NOT ("not a real Cooper S",
+# "non AMG E63", "ST line non RS"). Perf badges and excludes phrases there don't count.
+_NEGATION_RE = re.compile(
+    r"\b(?:not|non|isnt|isn t|is not|never|fake|faux|wannabe)\b"
+    r"(?:\s(?:a|an|the|real|genuine|proper|actual|original|factory|true))*\s"
+    r"((?:[a-z0-9.]+\s?){1,3})")
+
+
+def _negated_spans(text: str) -> list[tuple[int, int]]:
+    return [(m.start(1), m.end(1)) for m in _NEGATION_RE.finditer(text)]
+
 
 # Model aliases too common in ordinary English to infer the make from on their own.
 _COMMON_WORDS = frozenset({
@@ -60,6 +72,9 @@ _COMMON_WORDS = frozenset({
     "master", "model", "mini", "smart", "escort", "probe", "cougar", "ranger", "rapid", "born",
     "fun", "eos", "beetle", "nova", "prima", "stream", "trafic", "transit", "vision", "zest",
     "quest", "mustang", "hunter", "monarch", "royale", "classic", "estate", "coupe", "van",
+    "convertible", "cabrio", "cabriolet", "roadster", "hatch", "hatchback", "saloon", "tourer",
+    "touring", "sportback", "avant", "spider", "spyder", "volante", "targa", "pickup", "pick up",
+    "electric", "hybrid", "diesel", "petrol", "turbo", "sport", "sports", "gt", "gti", "gts",
 })
 
 _YEAR_RE = re.compile(r"(?<![a-z0-9.])(19[89]\d|20[0-2]\d)(?![a-z0-9]|\.\d)")
@@ -181,8 +196,10 @@ class _Index:
         self.model_eff_len: list[dict[str, int]] = []
         global_model: dict[str, set[tuple[int, int]]] = {}
         make_codes: list[dict[str, set[int]]] = []
+        code_strength: dict[str, int] = {}
         global_codes: dict[str, set[tuple[int, int]]] = {}
         vocab: set[str] = set()
+        joined_src: set[str] = set()
         for mi, make in enumerate(makes):
             for p in _alias_phrases(make.aliases, make.name, make.slug):
                 make_phrases.setdefault(p, []).append(mi)
@@ -196,11 +213,14 @@ class _Index:
                     global_model.setdefault(p, set()).add((mi, oi))
                     vocab.update(p.split())
                 excl.append(_phrase_re(normalise(x, drop_noise=False) for x in model.excludes))
-                for p in _code_phrases(model):
+                for p, strength in _code_phrases(model).items():
+                    code_strength[p] = max(code_strength.get(p, 0), strength)
                     codes.setdefault(p, set()).add(oi)
                     global_codes.setdefault(p, set()).add((mi, oi))
                 for p in _model_vocab(model):
                     vocab.update(p.split())
+                    joined_src.add(p)
+                joined_src.update(_alias_phrases(model.aliases, model.name, model.slug))
             prefixes = sorted(_alias_phrases(make.aliases, make.name, make.slug), key=len, reverse=True)
             eff = {}
             for p in phrases:
@@ -216,20 +236,23 @@ class _Index:
         self.all_model_re = _phrase_re(self.all_model_phrases)
         self.make_phrases = make_phrases
         # make inference from a model alias: unique make, not an ordinary English word
-        infer: dict[str, tuple[int, int] | None] = {}
+        infer: dict[str, tuple[tuple[int, int | None], int]] = {}
         for p, owners in global_model.items():
             mks = {m for m, _ in owners}
             if len(mks) == 1 and len(p) >= 3 and p not in _COMMON_WORDS and not p.isdigit():
-                infer[p] = next(iter(owners)) if len(owners) == 1 else None
+                infer[p] = (next(iter(owners)) if len(owners) == 1 else (next(iter(mks)), None), 4)
         for p, owners in global_codes.items():
             if len(owners) == 1 and p not in infer:
-                infer[p] = next(iter(owners))
-        self.infer = {p: o for p, o in infer.items() if o is not None}
+                infer[p] = (next(iter(owners)), code_strength[p])
+        self.infer = infer
         self.infer_re = _phrase_re(self.infer)
         # model inference within a make from a code-like trim / engine / generation alias
-        self.make_codes = [{p: next(iter(o)) for p, o in c.items() if len(o) == 1} for c in make_codes]
+        self.make_codes = [{p: (next(iter(o)), code_strength[p]) for p, o in c.items() if len(o) == 1}
+                           for c in make_codes]
         self.make_codes_re = [_phrase_re(c) for c in self.make_codes]
-        self.vocab = frozenset(w for w in vocab if len(w) >= 2 and not w.isdigit())
+        self.vocab = frozenset(w for w in vocab if (len(w) >= 2 and not w.isdigit()) or (w.isdigit() and len(w) >= 3))
+        self.joined = {p.replace(" ", ""): p for p in joined_src if " " in p and len(p.replace(" ", "")) >= 3}
+        self.model_words = frozenset(w for p in global_model for w in p.split() if len(w) >= 2)
         self._models: dict[tuple[int, int], _ModelIndex] = {}
 
     def model_index(self, mi: int, oi: int) -> _ModelIndex:
@@ -243,7 +266,7 @@ class _Index:
     def text(self, raw) -> str:
         if raw is None:
             return ""
-        return split_glued(normalise(str(raw)), self.vocab)
+        return split_glued(normalise(str(raw)), self.vocab, self.joined, self.model_words)
 
 
 def _alias_phrases(aliases, name: str, slug: str, min_len: int = 1) -> list[str]:
@@ -262,26 +285,45 @@ def _is_code(p: str) -> bool:
         and not re.fullmatch(r"\d\.\d( [a-z]+)*", p) and not re.fullmatch(r"\d+(ps|kw|cc|dr)", p)
 
 
-def _code_phrases(model: Model) -> set[str]:
-    """Code-like trim / engine / generation phrases ('320 d', 'm135 i', 'c220', 'e90')."""
-    out = set()
+def _code_phrases(model: Model) -> dict[str, int]:
+    """Code-like trim / engine / generation phrases ('320 d', 'm135 i', 'c220', 'e90') with
+    their strength as model evidence: trim alias 3, generation alias 2, engine phrase 1."""
+    out: dict[str, int] = {}
+
+    def add(p, strength):
+        if out.get(p, 0) < strength:
+            out[p] = strength
+
     for t in model.trims:
         for p in _alias_phrases(t.aliases, t.name, t.slug):
             if _is_code(p):
-                out.add(p)
+                add(p, 3)
         for e in t.engines:
             for p in _alias_phrases(e.aliases, e.label, ""):
                 if _is_code(p):
-                    out.add(p)
+                    add(p, 1)
     for g in model.generations:
         for p in _alias_phrases(g.aliases, g.name, g.slug):
             if _is_code(p) and len(p) >= 3:
-                out.add(p)
+                add(p, 2)
         for e in g.engines:
             for p in _alias_phrases(e.aliases, e.label, ""):
                 if _is_code(p):
-                    out.add(p)
+                    add(p, 1)
     return out
+
+
+def _best_owner(found: list[tuple[str, tuple, int]]):
+    """(phrase, owner, strength) hits → (phrase, owner) of the strongest evidence, or None
+    when different owners tie at the top."""
+    if not found:
+        return None
+    top = max(f[2] for f in found)
+    best = [f for f in found if f[2] == top]
+    if len({f[1] for f in best}) != 1:
+        return None
+    phrase = max(best, key=lambda f: len(f[0]))[0]
+    return phrase, best[0][1]
 
 
 def _model_vocab(model: Model) -> list[str]:
@@ -656,17 +698,17 @@ def _make_word_is_trim(idx: _Index, text: str, make_matches: list[_Match]) -> tu
 
 
 def _infer_make_model(idx: _Index, texts) -> tuple[int | None, int | None, str | None]:
+    """Make (and model) from a model alias or code-like phrase unique to one make."""
     for text in texts:
         if not text or idx.infer_re is None:
             continue
-        found = [(m.group(0), idx.infer[m.group(0)]) for m in idx.infer_re.finditer(text)]
-        owners = {o for _, o in found}
-        if len(owners) == 1:
-            phrase, (mi, oi) = max(found, key=lambda f: len(f[0]))
+        found = [(m.group(0),) + idx.infer[m.group(0)] for m in idx.infer_re.finditer(text)]
+        best = _best_owner(found)
+        if best:
+            phrase, (mi, oi) = best
             return mi, oi, phrase
-        if len({mi for mi, _ in owners}) == 1 and owners:
-            phrase, (mi, _) = max(found, key=lambda f: len(f[0]))
-            return mi, None, phrase
+        if found and len({f[1][0] for f in found}) == 1:
+            return found[0][1][0], None, found[0][0]
     return None, None, None
 
 
@@ -700,11 +742,9 @@ def _decode_model(idx: _Index, mi: int, texts) -> tuple[int | None, str | None]:
     for text in texts:
         if not text or crx is None:
             continue
-        found = [(m.group(0), codes[m.group(0)]) for m in crx.finditer(text)]
-        models = {o for _, o in found}
-        if len(models) == 1:
-            phrase = max(found, key=lambda f: len(f[0]))[0]
-            return found[0][1], phrase
+        best = _best_owner([(m.group(0),) + codes[m.group(0)] for m in crx.finditer(text)])
+        if best:
+            return best[1], best[0]
     return None, None
 
 
@@ -736,29 +776,39 @@ def _is_perf(t: Trim) -> bool:
 
 
 def _trim_matches(cm: _ModelIndex, text: str, model_rx: re.Pattern | None = None,
-                  model_phrases: dict | None = None) -> list[_Match]:
-    """Trim alias matches in `text` after containment, veto words and excludes. Matches
-    inside the model's own name ('350z' for a 350Z base trim) are flagged in_model."""
+                  model_phrases: dict | None = None, vetoed_slugs: set | None = None) -> list[_Match]:
+    """
+    Trim alias matches in `text` after containment, veto words, negations and excludes.
+    Matches inside the model's own name ('350z' for a 350Z base trim) are flagged
+    in_model. A performance trim named next to a veto word or inside a negation is
+    vetoed everywhere in the text ("John Cooper Works JCW conversion"); its slug is added
+    to `vetoed_slugs` when given.
+    """
     if not text:
         return []
     model_spans = [(m.start, m.end) for m in _find(model_rx, model_phrases or {}, text)] if model_rx else []
+    negated = _negated_spans(text)
     matches = _find(cm.trim_re, cm.trim_phrases, text)
     for rx, ti in cm.trim_raw:
         for m in rx.finditer(text):
             matches.append(_Match(m.start(), m.end(), m.group(0), [ti]))
     matches = _drop_overlapped(_drop_contained(matches))
     trims = cm.model.trims
+    vetoed: set[str] = set()
+    for m in matches:
+        if _PERF_VETO_RE.match(text, m.end) or _PERF_VETO_BEFORE_RE.search(text[:m.start]) or \
+                any(s <= m.start < e for s, e in negated):
+            vetoed.update(trims[ti].slug for ti in m.owners if _is_perf(trims[ti]))
+    if vetoed_slugs is not None:
+        vetoed_slugs |= vetoed
     out = []
     for m in matches:
-        after = text[m.end:]
-        before = text[:m.start]
-        vetoed = bool(_PERF_VETO_RE.match(after)) or bool(_PERF_VETO_BEFORE_RE.search(before))
         owners = []
         for ti in m.owners:
-            if vetoed and _is_perf(trims[ti]):
+            if trims[ti].slug in vetoed and _is_perf(trims[ti]):
                 continue
             ex = cm.trim_excludes[ti]
-            if ex is not None and ex.search(text):
+            if ex is not None and any(not any(s <= x.start() < e for s, e in negated) for x in ex.finditer(text)):
                 continue
             owners.append(ti)
         if owners:
@@ -835,8 +885,13 @@ def _decode_within_model(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, ti
     # trim matches (structured first)
     sp_text = " ".join(t for t in (sp_trim_n, sp_model_n) if t)
     mrx, mph = idx.model_res[mi], idx.model_phrases[mi]
-    sp_matches = _trim_matches(cm, sp_text, mrx, mph)
-    title_matches = _trim_matches(cm, title_n, mrx, mph)
+    title_vetoed: set[str] = set()
+    title_matches = _trim_matches(cm, title_n, mrx, mph, title_vetoed)
+    sp_matches = []
+    for m in _trim_matches(cm, sp_text, mrx, mph):
+        owners = [t for t in m.owners if trims[t].slug not in title_vetoed]
+        if owners:
+            sp_matches.append(_Match(m.start, m.end, m.text, owners, m.in_model))
     taken.extend((m.start, m.end) for m in title_matches)
     eng_title = _engine_matches(cm, title_n)
     taken.extend((m.start, m.end) for m in eng_title)
@@ -870,6 +925,9 @@ def _decode_within_model(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, ti
         # the title is more specific when its trim phrase contains the specifics' phrase
         if trim_text and len(t_text) > len(trim_text) and re.search(
                 _BOUND_L + re.escape(trim_text) + _BOUND_R, t_text):
+            ti, trim_text, trim_src = t_ti, t_text, "title"
+        elif _is_perf(trims[ti]) and not _is_perf(trims[t_ti]):
+            # specifics claim a performance model the title contradicts ("Model: S3" + "S line")
             ti, trim_text, trim_src = t_ti, t_text, "title"
     if ti is None and hint_n:
         ti, trim_text = _pick_trim(cm, _trim_matches(cm, hint_n, mrx, mph), gen, year, year_cands)

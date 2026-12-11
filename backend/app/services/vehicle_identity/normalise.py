@@ -174,48 +174,69 @@ _NO_SPLIT = frozenset({
 })
 
 
-def split_glued(text: str, vocabulary: frozenset[str]) -> str:
+def split_glued(text: str, vocabulary: frozenset[str], joined: dict[str, str] | None = None,
+                model_words: frozenset[str] = frozenset()) -> str:
     """
-    Split words that are two or three vocabulary words glued together ("golfgti" →
-    "golf gti", "fiestast" → "fiesta st"). Words already in the vocabulary, short words
-    and ordinary English words are left alone; every piece must be ≥ 2 characters and
-    one piece ≥ 3.
+    Split words that are catalogue words glued together: "golfgti" → "golf gti",
+    "911gts" → "911 gts", "m140if21" → "m140 i f21", "turbos" → "turbo s" (when "turbo s"
+    is an alias), "golfr" → "golf r" (a single letter only straight after a model word).
+    `vocabulary` holds single catalogue words; `joined` maps a multi-word alias written
+    without spaces to its spaced form. Words already known, short words and ordinary
+    English words are left alone; at most three pieces, one of them ≥ 3 characters.
     """
     if not text or not vocabulary:
         return text
+    joined = joined or {}
     out = []
     changed = False
     for word in text.split(" "):
-        if len(word) >= 5 and word not in vocabulary and word not in _NO_SPLIT and "." not in word:
-            parts = _split_word(word, vocabulary)
-            if parts:
+        if len(word) >= 4 and word in vocabulary and word not in model_words and word not in _NO_SPLIT:
+            # a glued "model + badge" alias ("golfr"): split it so the model is found too
+            parts = _split_word(word, vocabulary, joined, model_words)
+            if parts and parts[0] in model_words and len(parts) == 2:
                 out.extend(parts)
+                changed = True
+                continue
+        if len(word) >= 4 and word not in vocabulary and word not in _NO_SPLIT and "." not in word:
+            if word in joined:
+                out.append(joined[word])
+                changed = True
+                continue
+            parts = _split_word(word, vocabulary, joined, model_words)
+            if parts:
+                out.extend(p if p in vocabulary else joined.get(p, p) for p in parts)
                 changed = True
                 continue
         out.append(word)
     return " ".join(out) if changed else text
 
 
-def _split_word(word: str, vocabulary: frozenset[str]) -> list[str] | None:
+def _split_word(word: str, vocabulary: frozenset[str], joined: dict[str, str],
+                model_words: frozenset[str]) -> list[str] | None:
+    def known(p: str) -> bool:
+        return p in vocabulary or p in joined
+
     best: list[str] | None = None
+
+    def consider(cand: list[str]):
+        nonlocal best
+        if max(len(p) for p in cand) < 3:
+            return
+        if best is None or (len(cand), -len(cand[0])) < (len(best), -len(best[0])):
+            best = cand
+
     n = len(word)
-    for i in range(n - 2, 1, -1):          # longest first piece first
+    for i in range(n - 1, 1, -1):          # longest first piece first
         head = word[:i]
-        if head not in vocabulary:
+        if not known(head):
             continue
         tail = word[i:]
-        if len(tail) >= 2 and tail in vocabulary:
-            cand = [head, tail]
-        else:
-            cand = None
-            for j in range(len(tail) - 2, 1, -1):
-                a, b = tail[:j], tail[j:]
-                if len(b) >= 2 and a in vocabulary and b in vocabulary:
-                    cand = [head, a, b]
-                    break
-        if cand and max(len(p) for p in cand) >= 3:
-            if best is None or len(cand) < len(best):
-                best = cand
-            if len(best) == 2:
-                return best
+        if (len(tail) >= 2 and known(tail)) or (len(tail) == 1 and tail.isalpha() and head in model_words):
+            consider([head, tail])
+            continue
+        for j in range(len(tail) - 1, 1, -1):
+            a, b = tail[:j], tail[j:]
+            if known(a) and ((len(b) >= 2 and known(b)) or (len(b) == 1 and b.isalpha() and a in model_words)):
+                consider([head, a, b])
+                break
     return best

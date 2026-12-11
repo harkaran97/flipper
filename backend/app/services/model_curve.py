@@ -1,8 +1,8 @@
 """
 model_curve.py
 
-The last valuation widening step (TASK_042 W1): when a car's equivalent still has
-fewer than MIN_MATCHED comparables after exact → year ±2 → engine ±20%, estimate its
+The last valuation widening step (TASK_042 W1): when a car still has fewer than
+MIN_MATCHED comparables after the exact → close → loose match tiers, estimate its
 asking price from its MODEL FAMILY across years and mileages, or not at all.
 
 Pure functions only, deterministic, no dependencies beyond the standard library:
@@ -12,11 +12,15 @@ Pure functions only, deterministic, no dependencies beyond the standard library:
 - apply_model_curve(result, …)        -> the curve result when the equivalent is thin
                                          and every guard passes, else `result` unchanged
 
-Pool: roadworthy cars of the same make + model + fuel + performance flag (engine within
-±20% when both are known), year within subject ±5, year and mileage known, one per URL,
-never the car itself. The candidates are the equivalent's valuation_index snapshot plus
-Flipper's own comparable_listings rows seen in the last CURVE_LOOKBACK_DAYS — the
-caller loads them.
+Pool: every candidate is re-decoded from its title + stored spec columns
+(services/vehicle_identity — stored flags are never trusted) and must pass
+vehicle_identity.compare against the subject at "loose" or better with the year gap
+ignored (the curve spans years): same make, model, performance model and class, same
+generation (or one of the subject's year-derived candidates), engine within 20%,
+neighbouring trim. The fuel must be known and equal on both. Year within subject ±5,
+year and mileage known, one per URL, never the car itself. The candidates are the
+equivalent's valuation_index snapshot plus Flipper's own comparable_listings rows seen
+in the last CURVE_LOOKBACK_DAYS — the caller loads them.
 
 Guards (any failure → no curve value; the car keeps the value it had, i.e. stays
 excluded as before): ≥ CURVE_MIN_POINTS cars, ≥ CURVE_MIN_YEARS distinct years, the
@@ -28,24 +32,26 @@ comparables. All money is integer pence. Confidence is "medium" at most.
 """
 import logging
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.services.comparables import (
+    MIN_MATCHED,
     Comparable,
-    _is_self,
     _ignored_text,
+    _is_self,
     _origin,
     _url_key,
+    identify,
     is_roadworthy_title,
-    MIN_MATCHED,
+    match_category,
 )
-from app.services.equivalents import Spec, normalise_make, normalise_model
+from app.services.equivalents import Spec, spec_identity
+from app.services.vehicle_identity import compare
 
 logger = logging.getLogger(__name__)
 
 CURVE_STEP = "model curve"
 CURVE_YEAR_RANGE = 5          # subject year ± this
-CURVE_ENGINE_TOLERANCE = 0.20
 CURVE_MIN_POINTS = 10
 CURVE_MIN_YEARS = 3
 CURVE_MAX_RMSE = 0.25         # residual standard error on ln(price)
@@ -112,11 +118,6 @@ def fit_curve(points: list[tuple[float, int, int]]) -> Fit | None:
                rmse=math.sqrt(ssr / (n - 3)), n=n)
 
 
-def _same_model(subject: Spec, make: str | None, model: str | None) -> bool:
-    return (normalise_make(make) == subject.make
-            and normalise_model(make, model) == subject.model)
-
-
 def curve_pool(
     subject: Spec,
     candidates: list[tuple[Comparable, str | None, str | None]],
@@ -125,17 +126,18 @@ def curve_pool(
     self_url: str | None,
 ) -> tuple[list[Comparable], dict[str, int]]:
     """
-    The cars that may be on the subject's model curve. `candidates` are
-    (comparable, make, model) in priority order (snapshot first); the first of each
-    URL is kept. Returns (cars sorted by URL, ignored counts by IGNORED_LABELS key).
+    The cars that may be on the subject's model curve (see the module docstring).
+    `candidates` are (comparable, make, model) in priority order (snapshot first); the
+    make is the decode hint; the first of each URL is kept. Returns (cars sorted by URL, ignored counts by IGNORED_LABELS key).
     """
     ignored: dict[str, int] = {}
 
     def skip(reason: str) -> None:
         ignored[reason] = ignored.get(reason, 0) + 1
 
+    subj = spec_identity(subject)
     kept: dict[str, Comparable] = {}
-    for c, make, model in candidates:
+    for c, make, _model in candidates:
         if _is_self(c, self_item_number, self_url):
             skip("self")
             continue
@@ -145,18 +147,16 @@ def curve_pool(
         if c.price_pence <= 0 or not c.year or not c.mileage:
             skip("mismatch")
             continue
-        if not _same_model(subject, make, model):
-            skip("spec")
-            continue
-        if not c.fuel or c.fuel != subject.fuel or bool(c.performance) != bool(subject.performance):
-            skip("spec")
-            continue
-        if subject.engine_cc and c.engine_cc and \
-                abs(c.engine_cc - subject.engine_cc) > CURVE_ENGINE_TOLERANCE * subject.engine_cc:
-            skip("spec")
-            continue
+        ident = identify(c, make or subject.make)
         if abs(c.year - subject.year) > CURVE_YEAR_RANGE:
             skip("mismatch")
+            continue
+        match = compare(replace(subj, year=c.year), ident)
+        if match.tier == "reject":
+            skip(match_category(match) or "unclear")
+            continue
+        if not ident.fuel or ident.fuel != subject.fuel:
+            skip("spec")
             continue
         key = _url_key(c)
         if key in kept:

@@ -25,19 +25,25 @@ _YEAR_RE = re.compile(r"\b(19[89]\d|20\d{2})\b")
 class EbaySoldAdapter(BaseSoldAdapter):
     """Fetches comparable cars currently for sale from the eBay Browse API."""
 
+    supports_keywords = True   # search_sold takes keywords= (performance-model badge words)
+
     def __init__(self) -> None:
         self._client = EbayClient()
 
-    async def search_sold(self, make: str, model: str, year: int) -> list[SoldListing]:
+    async def search_sold(self, make: str, model: str, year: int,
+                          keywords: str | None = None) -> list[SoldListing]:
         """
         Cars for sale like this one (asking prices), up to 200.
 
         1. eBay's structured Make/Model fields (aspect_filter) — no title matching.
+           For a performance model `keywords` ("Golf R", "1 Series M135i") are sent as
+           q= alongside, so the 200 results are that model rather than every Golf.
         2. If that errors or finds nothing (our model names can be messy), a text
-           search for "make model" WITHOUT the year — exact-year text matching was
-           why most cars got 0–6 comparables.
-        Year is read from each title here; year and mileage for shortlisted
-        comparables come from fetch_vehicle_details().
+           search for "make model" (or "make keywords") WITHOUT the year — exact-year
+           text matching was why most cars got 0–6 comparables.
+        No year filter: generation and year are decided per car by vehicle_identity
+        matching. Year is read from each title here; year, mileage and spec for
+        shortlisted comparables come from fetch_comparable_details().
         """
         clean_make = make if make and make.lower() != "unknown" else ""
         clean_model = model if model and model.lower() != "unknown" else ""
@@ -51,18 +57,22 @@ class EbaySoldAdapter(BaseSoldAdapter):
             "limit": "200",
         }
         items: list[dict] = []
+        structured = {
+            **base,
+            "aspect_filter": f"categoryId:{EBAY_MOTORS_CATEGORY},Make:{{{clean_make}}},Model:{{{clean_model}}}",
+        }
+        if keywords:
+            structured["q"] = keywords
         try:
-            data = await self._client.get("/item_summary/search", {
-                **base,
-                "aspect_filter": f"categoryId:{EBAY_MOTORS_CATEGORY},Make:{{{clean_make}}},Model:{{{clean_model}}}",
-            })
+            data = await self._client.get("/item_summary/search", structured)
             items = data.get("itemSummaries", []) or []
-            logger.info("eBay comparables (structured Make=%s Model=%s): %d results", clean_make, clean_model, len(items))
+            logger.info("eBay comparables (structured Make=%s Model=%s q=%r): %d results",
+                        clean_make, clean_model, keywords, len(items))
         except Exception as exc:
             logger.warning("eBay structured comparables search failed (%s) — falling back to text", exc)
 
         if not items:
-            query = f"{clean_make} {clean_model}"
+            query = f"{clean_make} {keywords or clean_model}"
             data = await self._client.get("/item_summary/search", {**base, "q": query})
             items = data.get("itemSummaries", []) or []
             logger.info("eBay comparables (text %r, no year): %d results", query, len(items))

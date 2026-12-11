@@ -1,26 +1,35 @@
 """
 equivalents.py
 
-The spec that sets a car's price (TASK_042 W1). Two cars are EQUIVALENT when they
-share make · model · variant · engine size (0.1 L) · fuel · transmission · year.
+What a car IS, for valuation (TASK_042 W1, rebuilt on services/vehicle_identity).
 
-Pure functions only:
-- spec_of(specifics, title, make_hint)  -> Spec   (eBay item specifics or Vehicle fields + title)
-- equivalent_key(spec)                  -> str    (the valuation_index key)
-- spec_mismatch(subject, comp, ...)     -> bool   (matching rules for a comparable)
-- performance_marker(make, text)        -> str | None
+Every car — the subject and each comparable — is decoded into a VehicleIdentity
+(make → model → generation → trim → engine) by vehicle_identity.decode, and two cars
+are comparable only when vehicle_identity.compare says so: a Golf R is not a GTI is
+not a GTD is not a GT is not an R-Line. This module keeps the small Spec API the
+valuation code and the app use, derived from that identity:
 
-The variant is a model code (120d, 320d, C220d, TDI, EcoBoost, GTI…). Performance
-versions (BMW M cars, Audi S/RS, AMG, Ford ST/RS, VW GTI/R, Type R, VXR, Cupra,
-Renault RS, Peugeot GTi, Mini JCW / Cooper S…) carry a separate flag, and a
-comparable's flag must match the subject's. Trim names that only borrow the badge
-("M Sport", "S line", "ST-Line", "R-Line", "AMG Line", "AMG Sport", "RS Line", "N Line",
-"GT Line") are NOT performance cars.
+- spec_of(specifics, title, make_hint, model_hint, year_hint) -> Spec (identity inside)
+- spec_of_vehicle(vehicle, title)  -> Spec   (Vehicle fields as specifics + listing title)
+- spec_identity(spec)              -> VehicleIdentity
+- comparable_specifics(…)          -> stored spec columns as decode() specifics
+- equivalent_key(spec)             -> "v3|" + identity_key + "|" + year
+- display_names(identity)          -> ("Mk6", "GT")
+- spec_line(…)                     -> "Mk6 · GT · 2.0 diesel · manual · 2010 · 78,000 miles"
+
+Spec.performance is True for hot / super cars (GTI, ST, M135i, Golf R, RS3…);
+Spec.perf_badge names the distinct performance model. Spec.variant is a display-only
+model code (120d, C220d, TDI, GTI…) and is never used for matching.
 """
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, field, fields
+from functools import lru_cache
 
-ENGINE_TOLERANCE = 0.10
+from app.services.vehicle_identity import VehicleIdentity, decode, identity_key
+from app.services.vehicle_identity.catalogue import all_makes
+
+KEY_VERSION = "v3"
+_PERF_CLASSES = ("hot", "super")
 
 _MAKE_CANON = {
     "vw": "volkswagen", "volkswagen": "volkswagen", "merc": "mercedes-benz",
@@ -49,7 +58,7 @@ _PRIORITY_TECH = ("gtd", "bluehdi", "e-hdi")
 
 # BMW model codes: 116d, 120d, 320i, 330e, 520d, 335is, M135i … (suffix letter required)
 _BMW_CODE_RE = re.compile(r"\b(m?[1-8]\d{2})\s?(d|i|e|is|sd|ci|td|tds)\b", re.IGNORECASE)
-# BMW X / Z codes: X5 xDrive30d → "30d" is too loose, so only the model code when written "xDrive30d"
+# BMW X / Z codes: only the model code when written "xDrive30d"
 _BMW_XDRIVE_RE = re.compile(r"\b[xs]drive\s?(\d{2})(d|i|e)\b", re.IGNORECASE)
 # Mercedes model codes: C220, C 220 d, E350 CDI, A180, CLA200, GLC 250d
 _MERC_CODE_RE = re.compile(
@@ -57,29 +66,25 @@ _MERC_CODE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Engine size in a title: "1.6 TDI", "2.0L", "1.0 EcoBoost", "1998cc", "1,995 cc".
-# "Mk3.5" / "Mk 7.5" are generations, not litres.
-_LITRES_RE = re.compile(r"(?<![\d.£$])(?<!mk)(?<!mk )([0-7]\.\d)\s?(?:l\b|litre|liter|ltr)?(?![\d.])",
-                        re.IGNORECASE)
-_LITRES_MIN, _LITRES_MAX = 0.6, 6.5
-_CC_RE = re.compile(r"\b(\d{3,4})\s?cc\b", re.IGNORECASE)
-_THOUSANDS_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
-
 
 @dataclass
 class Spec:
-    """The facts that set a car's price (beyond age and mileage)."""
-    make: str | None = None
-    model: str | None = None
-    variant: str | None = None
+    """The facts that set a car's price (beyond age and mileage), from its VehicleIdentity."""
+    make: str | None = None              # catalogue make slug: "volkswagen"
+    model: str | None = None             # catalogue model slug: "golf", "1-series"
+    variant: str | None = None           # display-only model code: "120d", "TDI", "GTI"
     engine_cc: int | None = None
     fuel: str | None = None
     transmission: str | None = None
     year: int | None = None
-    performance: bool = False
+    performance: bool = False            # a hot / super car
+    generation: str | None = None        # generation slug: "mk6" (None when unknown / ambiguous)
+    trim: str | None = None              # trim slug: "gt", "gti", "m-sport"
+    perf_badge: str | None = None        # trim slug of a distinct performance model
+    identity: VehicleIdentity | None = field(default=None, repr=False, compare=False)
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        return {f.name: getattr(self, f.name) for f in fields(self) if f.name != "identity"}
 
 
 def normalise_make(make: str | None) -> str | None:
@@ -97,90 +102,25 @@ def make_aliases(make: str | None) -> set[str]:
     return {canon} | {k for k, v in _MAKE_CANON.items() if v == canon}
 
 
-def normalise_model(make: str | None, model: str | None) -> str | None:
-    """Lowercase, make prefix removed; BMW '320d' → '3 series', Mercedes 'C220' → 'c-class'."""
-    if not model or model.strip().lower() in ("unknown", "none", ""):
-        return None
-    m = re.sub(r"\s+", " ", model.strip().lower())
-    mk = normalise_make(make) or ""
-    for prefix in {mk, mk.replace("-benz", ""), "vw", "mercedes"}:
-        if prefix and m.startswith(prefix + " "):
-            m = m[len(prefix) + 1:]
-    if mk == "bmw":
-        code = re.match(r"^m?([1-8])\d{2}\s?[a-z]{0,3}$", m)
-        if code:
-            return f"{code.group(1)} series"
-        series = re.match(r"^([1-8])[- ]?series\b", m)
-        if series:
-            return f"{series.group(1)} series"
-    if mk == "mercedes-benz":
-        code = re.match(r"^([abces])\s?\d{3}\b", m)
-        if code:
-            return f"{code.group(1)}-class"
-        cls = re.match(r"^([abces])[- ]class\b", m)
-        if cls:
-            return f"{cls.group(1)}-class"
-    return m
-
-
-def normalise_fuel(fuel: str | None) -> str | None:
-    if not fuel:
-        return None
-    f = fuel.lower()
-    if "hybrid" in f or "phev" in f:
-        return "hybrid"
-    if "electric" in f or f.strip() in ("ev", "bev"):
-        return "electric"
-    if "diesel" in f:
-        return "diesel"
-    if "petrol" in f or "gasoline" in f or "unleaded" in f:
-        return "petrol"
-    if "lpg" in f or "gas" in f:
-        return "lpg"
-    return None
-
-
-def normalise_transmission(t: str | None) -> str | None:
-    if not t:
-        return None
-    s = t.lower()
-    if "manual" in s:
-        return "manual"
-    if any(k in s for k in ("auto", "dsg", "cvt", "tiptronic", "steptronic", "s tronic", "s-tronic",
-                            "powershift", "dct", "pdk", "edc")):
-        return "automatic"
-    return None
-
-
-def performance_marker(make: str | None, text: str) -> str | None:
-    """
-    The performance badge in `text` for this make (e.g. 'M135i', 'GTI', 'RS3'), else None.
-    Make unknown → no marker (a bare 'S3' or 'ST' means nothing without the make).
-    """
-    mk = normalise_make(make)
-    if not mk or not text:
-        return None
-    return _performance_raw(mk, text)
-
-
-def _display_perf(raw: str) -> str:
-    """'m135i' → 'M135i', 'rs3' → 'RS3', 'c63' → 'C63', '330e' → '330e'."""
+def _display_code(raw: str) -> str:
+    """'m135i' → 'M135i', 'c63' → 'C63', '330e' → '330e'."""
     s = re.sub(r"\s+", "", raw)
     return s[:-1].upper() + s[-1].lower() if s[-1:].lower() in ("i", "d", "e") and len(s) > 2 else s.upper()
 
 
-def variant_of(make: str | None, text: str) -> str | None:
+def variant_of(make: str | None, text: str, perf_badge_name: str | None = None) -> str | None:
     """
-    Model code from model + trim + title: BMW/Mercedes codes first, then performance
-    badges, then engine technology codes. None when nothing recognisable.
+    Display-only model code from model + trim + title: BMW / Mercedes codes first, then
+    the performance trim's name (decoded by vehicle_identity), then engine technology
+    codes. None when nothing recognisable. Never used for matching.
     """
     if not text:
-        return None
+        return perf_badge_name
     mk = normalise_make(make)
     if mk == "bmw":
         m = _BMW_CODE_RE.search(text)
         if m:
-            return _display_perf(m.group(1) + m.group(2))
+            return _display_code(m.group(1) + m.group(2))
         m = _BMW_XDRIVE_RE.search(text)
         if m:
             return f"{m.group(1)}{m.group(2).lower()}"
@@ -190,9 +130,8 @@ def variant_of(make: str | None, text: str) -> str | None:
             suffix = m.group(3) or ""
             suffix = "d" if suffix.lower() in ("d", "cdi", "bluetec") else suffix.lower()
             return f"{m.group(1).upper()}{m.group(2)}{suffix}"
-    perf = _performance_raw(mk, text)
-    if perf:
-        return perf
+    if perf_badge_name:
+        return perf_badge_name
     codes = [m.group(1).lower() for m in _TECH_RE.finditer(text)]
     if codes:
         code = next((c for c in codes if c in _PRIORITY_TECH), codes[0])
@@ -200,134 +139,91 @@ def variant_of(make: str | None, text: str) -> str | None:
     return None
 
 
-def _performance_raw(mk: str | None, text: str) -> str | None:
-    for rx, label in _PERFORMANCE_RE.get(mk or "", []):
-        m = rx.search(text)
-        if m:
-            return label or _display_perf(m.group(0))
-    return None
+@lru_cache(maxsize=1)
+def _catalogue_names() -> tuple[dict, dict]:
+    gens: dict[tuple[str, str, str], str] = {}
+    trims: dict[tuple[str, str, str], str] = {}
+    for make in all_makes():
+        for model in make.models:
+            for g in model.generations:
+                gens.setdefault((make.slug, model.slug, g.slug), g.name)
+            for t in model.trims:
+                trims.setdefault((make.slug, model.slug, t.slug), t.name)
+    return gens, trims
 
 
-def engine_cc_from_text(text: str) -> int | None:
+def display_names(ident: VehicleIdentity | None) -> tuple[str | None, str | None]:
     """
-    '1.6 TDI' → 1600, '1998cc' / '1,998 cc' → 1998; None when absent or implausible.
-    The first plausible litre figure wins ('Golf 7.5 1.6 TDI' → 1600).
+    (generation, trim) display names of an identity: ("Mk6", "GT"). An ambiguous
+    generation reads "Mk5/Mk6"; unknown parts are None.
     """
-    if not text:
-        return None
-    m = _CC_RE.search(_THOUSANDS_RE.sub("", text))
-    if m and 600 <= int(m.group(1)) <= 7000:
-        return int(m.group(1))
-    for m in _LITRES_RE.finditer(text):
-        litres = float(m.group(1))
-        if _LITRES_MIN <= litres <= _LITRES_MAX:
-            return int(round(litres * 1000))
-    return None
+    if ident is None or not ident.make or not ident.model:
+        return None, None
+    gens, trims = _catalogue_names()
+    mm = (ident.make, ident.model)
+    if ident.generation:
+        gen = gens.get((*mm, ident.generation), ident.generation)
+    elif ident.generation_candidates:
+        gen = "/".join(gens.get((*mm, g), g) for g in ident.generation_candidates)
+    else:
+        gen = None
+    trim = trims.get((*mm, ident.trim), ident.trim) if ident.trim else None
+    return gen, trim
 
 
-def _year(value) -> int | None:
-    if value is None:
-        return None
-    m = re.search(r"(19[89]\d|20\d{2})", str(value))
-    return int(m.group(1)) if m else None
-
-
-def _engine_cc(value) -> int | None:
-    if value is None or value == "":
-        return None
-    if isinstance(value, (int, float)):
-        return int(value) if 600 <= value <= 7000 else None
-    return engine_cc_from_text(str(value)) or (
-        int(value) if str(value).isdigit() and 600 <= int(value) <= 7000 else None
-    )
-
-
-def spec_of(specifics: dict | list | None, title: str = "", make_hint: str | None = None) -> Spec:
-    """
-    Spec from eBay item specifics (a localizedAspects list or a {name: value} dict with
-    eBay names such as 'Engine Size', 'Fuel Type') or Vehicle fields (engine_cc, fuel_type,
-    trim…), plus the title for the variant and anything the specifics lack.
-    `make_hint` is used when the specifics carry no make (e.g. a LinkUp snippet).
-    """
-    if isinstance(specifics, list):
-        specifics = {a.get("name", ""): a.get("value", "") for a in specifics if isinstance(a, dict)}
-    norm = {str(k).strip().lower().replace("_", " "): v for k, v in (specifics or {}).items()
-            if v not in (None, "")}
-
-    def get(*names):
-        for n in names:
-            if n in norm:
-                return norm[n]
-        return None
-
-    make = normalise_make(get("make")) or normalise_make(make_hint)
-    raw_model = get("model")
-    title = title or ""
-    text = " ".join(str(p) for p in (raw_model, get("trim", "variant", "model variant"), title) if p)
-
-    engine_cc = _engine_cc(get("engine cc", "engine size", "engine capacity")) or engine_cc_from_text(text)
-    fuel = normalise_fuel(get("fuel type", "fuel")) or normalise_fuel(_fuel_word(text))
-    transmission = normalise_transmission(get("transmission", "gearbox")) or normalise_transmission(
-        _transmission_word(text))
-    year = _year(get("year", "registration year")) or _year_from_title(title)
-    marker = _performance_raw(make, text)
-    variant = variant_of(make, text)
-    if not fuel and make in ("bmw", "mercedes-benz") and variant:
-        # BMW / Mercedes codes carry the fuel: 120d diesel, 118i petrol, 330e hybrid
-        fuel = {"d": "diesel", "i": "petrol", "e": "hybrid"}.get(variant[-1:].lower()) \
-            if re.search(r"\d[die]$", variant, re.IGNORECASE) else None
+def spec_from_identity(ident: VehicleIdentity, text: str = "") -> Spec:
+    """A Spec carrying `ident`; `text` (model + trim + title) gives the display variant."""
+    _gen, trim_name = display_names(ident)
     return Spec(
-        make=make,
-        model=normalise_model(make, raw_model if isinstance(raw_model, str) else None),
-        variant=variant,
-        engine_cc=engine_cc,
-        fuel=fuel,
-        transmission=transmission,
-        year=year,
-        performance=marker is not None,
+        make=ident.make, model=ident.model,
+        variant=variant_of(ident.make, text, trim_name if ident.perf_badge else None),
+        engine_cc=ident.engine_cc, fuel=ident.fuel, transmission=ident.transmission, year=ident.year,
+        performance=ident.performance in _PERF_CLASSES, generation=ident.generation, trim=ident.trim,
+        perf_badge=ident.perf_badge, identity=ident,
     )
+
+
+def spec_identity(spec: Spec) -> VehicleIdentity:
+    """The spec's decoded identity, or one rebuilt from its fields (a Spec made by hand)."""
+    if spec.identity is not None:
+        return spec.identity
+    return VehicleIdentity(
+        make=spec.make, model=spec.model, generation=spec.generation, trim=spec.trim,
+        performance=("hot" if spec.performance else None), perf_badge=spec.perf_badge,
+        engine_cc=spec.engine_cc, fuel=spec.fuel, transmission=spec.transmission, year=spec.year,
+    )
+
+
+def spec_of(specifics: dict | list | None, title: str = "", make_hint: str | None = None,
+            model_hint: str | None = None, year_hint: int | None = None) -> Spec:
+    """
+    Spec of one car: vehicle_identity.decode(title, specifics, hints). `specifics` are eBay
+    item specifics (a localizedAspects list or a {name: value} dict with names such as
+    'Engine Size', 'Fuel Type') or Vehicle fields (engine_cc, fuel_type, trim…).
+    """
+    ident = decode(title or "", specifics, make_hint=make_hint, model_hint=model_hint, year_hint=year_hint)
+    spec_d = specifics if isinstance(specifics, dict) else {}
+    text = " ".join(str(v) for v in (spec_d.get("model"), spec_d.get("trim"), title) if v)
+    return spec_from_identity(ident, text)
 
 
 def spec_of_vehicle(vehicle, title: str = "") -> Spec:
-    """Spec of a Vehicle row (AI-filled fields) plus its listing title."""
+    """Spec of a Vehicle row (AI-filled fields as specifics and hints) plus its listing title."""
     return spec_of({
         "make": vehicle.make, "model": vehicle.model, "year": vehicle.year or None,
         "engine_cc": vehicle.engine_cc, "fuel_type": vehicle.fuel_type,
         "transmission": vehicle.transmission, "trim": vehicle.trim,
-    }, title)
+    }, title, make_hint=vehicle.make, model_hint=vehicle.model, year_hint=vehicle.year or None)
 
 
-_FUEL_WORD_RE = re.compile(r"\b(diesel|petrol|hybrid|electric|phev|lpg)\b", re.IGNORECASE)
-_TRANS_WORD_RE = re.compile(r"\b(manual|automatic|auto|dsg|cvt|tiptronic|steptronic|s[- ]tronic)\b",
-                            re.IGNORECASE)
-_TITLE_YEAR_RE = re.compile(r"\b(19[89]\d|20\d{2})\b")
-
-
-def _fuel_word(text: str) -> str | None:
-    words = {m.lower() for m in _FUEL_WORD_RE.findall(text or "")}
-    if not words:
-        tech = _TECH_RE.search(text or "")
-        if tech and tech.group(1).lower() in _DIESEL_TECH:
-            return "diesel"
-        return None
-    if words & {"hybrid", "phev"}:
-        return "hybrid"
-    return words.pop() if len(words) == 1 else None
-
-
-_DIESEL_TECH = {"tdi", "gtd", "tdci", "hdi", "bluehdi", "e-hdi", "dci", "cdti", "cdi", "crdi", "d-4d",
-                "d4d", "i-dtec", "skyactiv-d", "jtd", "multijet", "ecoblue", "td4", "sd4", "ed4",
-                "sdv6", "td6", "tdv6", "turbo d"}
-
-
-def _transmission_word(text: str) -> str | None:
-    m = _TRANS_WORD_RE.search(text or "")
-    return m.group(1) if m else None
-
-
-def _year_from_title(title: str) -> int | None:
-    m = _TITLE_YEAR_RE.search(title or "")
-    return int(m.group(1)) if m else None
+def comparable_specifics(year=None, engine_cc=None, fuel=None, transmission=None, **extra) -> dict:
+    """
+    Stored spec columns (comparable_listings, snapshots, sold observations, eBay item
+    details) as decode() specifics. Never the stored variant / performance flags.
+    """
+    out = {"year": year, "engine size": engine_cc, "fuel type": fuel, "transmission": transmission}
+    out.update(extra)
+    return {k: v for k, v in out.items() if v not in (None, "")}
 
 
 def engine_litres(engine_cc: int | None) -> str | None:
@@ -339,42 +235,24 @@ def engine_litres(engine_cc: int | None) -> str | None:
 
 def equivalent_key(spec: Spec) -> str:
     """
-    make|model|variant|litres|fuel|transmission|year|perf-or-std — unknown parts are '?'.
-    e.g. 'bmw|1 series|120d|2.0|diesel|manual|2012|std'. A performance car and a standard
-    car never share a key (and so never share a valuation_index row).
+    The valuation_index key: "v3|" + vehicle_identity.identity_key + "|" + year, e.g.
+    'v3|volkswagen|golf|mk6|w3-gt|2.0|diesel|manual|2010'. The "v3" prefix retires every
+    row built by the old title parser. The year stays in the key because match tiers
+    depend on it (year gap, year-derived generation candidates).
     """
-    parts = [
-        spec.make, spec.model, (spec.variant or "").lower() or None, engine_litres(spec.engine_cc),
-        spec.fuel, spec.transmission, str(spec.year) if spec.year else None,
-        "perf" if spec.performance else "std",
-    ]
-    return "|".join(p if p else "?" for p in parts)
-
-
-def spec_mismatch(subject: Spec | None, comp: Spec, engine_tolerance: float = ENGINE_TOLERANCE) -> bool:
-    """
-    True when `comp` is a different engine or version of car from `subject`:
-    fuel differs (both known); engine size outside ±tolerance (both known);
-    performance flag differs; variant code differs (both known).
-    """
-    if subject is None:
-        return False
-    if subject.fuel and comp.fuel and subject.fuel != comp.fuel:
-        return True
-    if subject.engine_cc and comp.engine_cc and \
-            abs(comp.engine_cc - subject.engine_cc) > engine_tolerance * subject.engine_cc:
-        return True
-    if bool(subject.performance) != bool(comp.performance):
-        return True
-    if subject.variant and comp.variant and subject.variant.lower() != comp.variant.lower():
-        return True
-    return False
+    return f"{KEY_VERSION}|{identity_key(spec_identity(spec))}|{spec.year or '?'}"
 
 
 def spec_line(variant: str | None, engine_cc: int | None, fuel: str | None, transmission: str | None,
-              year: int | None, mileage: int | None) -> str:
-    """'120d · 2.0 diesel · manual · 2012 · 78,000 miles' — unknown parts left out."""
+              year: int | None, mileage: int | None, generation: str | None = None,
+              trim: str | None = None) -> str:
+    """
+    'Mk6 · GT · 2.0 diesel · manual · 2010 · 78,000 miles' — unknown parts left out. With
+    a trim, the variant is shown only when it is a model code the trim doesn't say ('120d').
+    """
     engine = " ".join(p for p in (engine_litres(engine_cc), fuel) if p)
-    parts = [variant, engine, transmission, str(year) if year else None,
+    show_variant = variant if variant and (
+        not trim or (any(ch.isdigit() for ch in variant) and variant.lower() != trim.lower())) else None
+    parts = [generation, trim, show_variant, engine, transmission, str(year) if year else None,
              f"{mileage:,} miles" if mileage else None]
     return " · ".join(p for p in parts if p)
