@@ -177,6 +177,7 @@ class _Index:
         self.model_res: list[re.Pattern | None] = []
         self.model_phrases: list[dict[str, list[int]]] = []
         self.model_excludes: list[list[re.Pattern | None]] = []
+        self.model_eff_len: list[dict[str, int]] = []
         global_model: dict[str, set[tuple[int, int]]] = {}
         make_codes: list[dict[str, set[int]]] = []
         global_codes: dict[str, set[tuple[int, int]]] = {}
@@ -199,6 +200,12 @@ class _Index:
                     global_codes.setdefault(p, set()).add((mi, oi))
                 for p in _model_vocab(model):
                     vocab.update(p.split())
+            prefixes = sorted(_alias_phrases(make.aliases, make.name, make.slug), key=len, reverse=True)
+            eff = {}
+            for p in phrases:
+                pre = next((x for x in prefixes if p.startswith(x + " ")), None)
+                eff[p] = len(p) - len(pre) - 1 if pre else len(p)
+            self.model_eff_len.append(eff)
             self.model_res.append(_phrase_re(phrases))
             self.model_phrases.append(phrases)
             self.model_excludes.append(excl)
@@ -293,7 +300,10 @@ def _compile_model(model: Model) -> _ModelIndex:
     trim_raw: list[tuple[re.Pattern, int]] = []
     trim_excludes: list[re.Pattern | None] = []
     for ti, t in enumerate(model.trims):
+        explicit = set(_alias_phrases(t.aliases, "", ""))
         for p in _alias_phrases(t.aliases, t.name, t.slug):
+            if p not in explicit and p.replace(" ", "").isdigit():
+                continue                     # a bare number ('75') only when listed as an alias
             trim_phrases.setdefault(p, []).append(ti)
         for a in t.aliases:
             if a.startswith("re:"):
@@ -368,10 +378,22 @@ def warm_up(catalogue=None) -> None:
 # ── Matching helpers ──────────────────────────────────────────────────────────
 
 def _find(rx: re.Pattern | None, phrases: dict, text: str) -> list[_Match]:
+    """Every alias match, overlapping ones included (the longest at each start position):
+    'land rover discovery sport' yields both 'land rover discovery' and 'discovery sport'."""
     if rx is None or not text:
         return []
-    return [_Match(m.start(), m.end(), m.group(0), list(phrases.get(m.group(0), ())))
-            for m in rx.finditer(text)]
+    out = []
+    pos = 0
+    search = rx.search
+    while True:
+        m = search(text, pos)
+        if m is None:
+            return out
+        out.append(_Match(m.start(), m.end(), m.group(0), list(phrases.get(m.group(0), ()))))
+        nxt = text.find(" ", m.start() + 1)
+        if nxt < 0:
+            return out
+        pos = nxt + 1
 
 
 def _drop_contained(matches: list[_Match]) -> list[_Match]:
@@ -573,7 +595,7 @@ def _decode_make(idx: _Index, spec: dict, title_n: str, sp_model_n: str, hint_n:
     for text in (idx.text(sp_make) if sp_make else "", title_n, idx.text(make_hint) if make_hint else ""):
         if not text:
             continue
-        matches = _find(idx.make_re, idx.make_phrases, text)
+        matches = _drop_contained(_find(idx.make_re, idx.make_phrases, text))
         if not matches:
             continue
         model_texts = (sp_model_n, title_n, hint_n)
@@ -582,7 +604,7 @@ def _decode_make(idx: _Index, spec: dict, title_n: str, sp_model_n: str, hint_n:
             for mk in m.owners:
                 has_model = any(idx.model_res[mk] is not None and idx.model_res[mk].search(t)
                                 for t in model_texts if t)
-                key = (has_model, len(m.text), -m.start)
+                key = (has_model, -m.start, len(m.text))
                 if best is None or key > best[0]:
                     best = (key, mk, m.text)
         if best:
@@ -607,20 +629,28 @@ def _infer_make_model(idx: _Index, texts) -> tuple[int | None, int | None, str |
 
 def _decode_model(idx: _Index, mi: int, texts) -> tuple[int | None, str | None]:
     rx, phrases, excl = idx.model_res[mi], idx.model_phrases[mi], idx.model_excludes[mi]
+    eff = idx.model_eff_len[mi]
     for text in texts:
         if not text:
             continue
-        best = None
-        for m in _find(rx, phrases, text):
+        cands = []
+        for m in _drop_contained(_find(rx, phrases, text)):
             for oi in m.owners:
                 ex = excl[oi]
                 if ex is not None and ex.search(text):
                     continue
-                key = (len(m.text), -m.start)
-                if best is None or key > best[0]:
-                    best = (key, oi, m.text)
-        if best:
-            return best[1], best[2]
+                cands.append((oi, m))
+        if not cands:
+            continue
+        if len({oi for oi, _ in cands}) > 1:
+            # 'DB7 Vantage': prefer the model whose trims explain the other models' words
+            def explains(c):
+                cm = idx.model_index(mi, c[0])
+                return any(o[1].text in cm.trim_phrases for o in cands if o[0] != c[0] and o[1] is not c[1])
+            best = max(cands, key=lambda c: (explains(c), eff.get(c[1].text, len(c[1].text)), -c[1].start))
+        else:
+            best = max(cands, key=lambda c: (eff.get(c[1].text, len(c[1].text)), -c[1].start))
+        return best[0], best[1].text
     # a code-like trim / engine / generation phrase unique to one model ("320 d", "c220")
     crx, codes = idx.make_codes_re[mi], idx.make_codes[mi]
     for text in texts:
@@ -705,7 +735,7 @@ def _pick_trim(cm: _ModelIndex, matches: list[_Match], gen: str | None, year: in
     fitting = [c for c in cands if fits(c[0])]
     if not fitting:
         fitting = [c for c in cands if _trim_ok(trims[c[0]], gen, None)] or cands
-    ti, m = max(fitting, key=lambda c: (_is_perf(trims[c[0]]), len(c[1].text), trims[c[0]].tier, -c[1].start))
+    ti, m = max(fitting, key=lambda c: (_is_perf(trims[c[0]]), trims[c[0]].performance == "warm", len(c[1].text), trims[c[0]].tier, -c[1].start))
     return ti, m.text
 
 
@@ -844,6 +874,12 @@ def _decode_within_model(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, ti
                     break
             if egens:
                 cands = [g for g in cands if g in egens] or cands
+        if len(cands) > 1 and eng_matches:
+            # a generation whose years span the named engine's whole production run
+            ranges = [cm.engines[ei][0].years for m in eng_matches for ei in m.owners if cm.engines[ei][0].years]
+            by_slug = {g.slug: g.years for g in gens}
+            cover = [g for g in cands if any(by_slug[g][0] <= r0 and r1 <= by_slug[g][1] for r0, r1 in ranges)]
+            cands = cover or cands
         if len(cands) == 1:
             gen = cands[0]
             ev["generation"] = f"year {year}"
@@ -1031,7 +1067,7 @@ def _fill_engine(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, title_n: s
     if power is None:
         if t_power:
             power, ev["power_ps"] = t_power, t_power_text
-        elif unanimous("power_ps"):
+        elif unanimous("power_ps") and (len(picked) == 1 or unanimous("cc")):
             power, ev["power_ps"] = unanimous("power_ps"), label
     if fuel is None and hint_n:
         fuel, txt, _ = _text_fuel(hint_n)

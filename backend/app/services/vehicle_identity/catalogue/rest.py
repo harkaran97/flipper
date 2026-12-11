@@ -105,7 +105,7 @@ _H_STD = (
     T("Classic", tier=1), T("Comfort", tier=2), T("Style", tier=2), T("Active", tier=2),
     T("GSI", "gsi", tier=1), T("CDX", "cdx", tier=3), T("SE", tier=2), T("SE Nav", *_v("se nav"), tier=3),
     T("Premium", tier=3), T("Premium SE", "premium se", tier=3), T("Premium Nav", "premium nav", tier=3),
-    T("Go", "go!", "go se", tier=2), T("Play", tier=2), T("Blue", "blue drive", "bluedrive", tier=1),
+    T("Go SE", "go se", tier=2), T("Play", tier=2), T("Blue", "blue drive", "bluedrive", tier=1),
     T("S", "s", tier=1), T("SE Connect", "se connect", tier=2), T("Ultimate", tier=3),
     T("Advance", tier=2), T("Edition", tier=2), T("MPi", tier=1),
 )
@@ -124,14 +124,14 @@ HYUNDAI_MODELS = (
       (G("pa", "Mk1 (PA)", (2008, 2013), *_mk(1), "pa", fl=2011),
        G("ia", "Mk2 (IA)", (2014, 2019), *_mk(2), "ia", fl=2017),
        G("ac3", "Mk3 (AC3)", (2020, 2026), *_mk(3), "ac3", fl=2024)),
-      _h_std("Classic", "Comfort", "Style", "Active", "SE", "Premium", "Premium SE", "Blue", "Go", "Play",
+      _h_std("Classic", "Comfort", "Style", "Active", "SE", "Premium", "Premium SE", "Blue", "Go SE", "Play",
              "Advance", "MPi") + (_H_N_LINE, T("Connect", tier=2), T("Turbo Edition", "turbo edition", tier=3)),
       ("hatchback",), "city", "i10", "i 10"),
     M("i20",
       (G("pb", "Mk1 (PB)", (2009, 2014), *_mk(1), "pb", fl=2012),
        G("gb", "Mk2 (GB)", (2015, 2020), *_mk(2), "gb", fl=2018),
        G("bc3", "Mk3 (BC3)", (2020, 2026), *_mk(3), "bc3", fl=2023)),
-      _h_std("Classic", "Comfort", "Style", "Active", "SE", "Premium", "Premium SE", "Premium Nav", "Blue", "Go",
+      _h_std("Classic", "Comfort", "Style", "Active", "SE", "Premium", "Premium SE", "Premium Nav", "Blue", "Go SE",
              "Play", "SE Connect", "Ultimate", "Advance", "MPi")
       + (_H_N_LINE, T("Turbo Edition", "turbo edition", tier=3),
          P("N", "i20 n", "i20n", "i20 n 1.6", excludes=_NOT_N_LINE, gens=("bc3",),
@@ -141,7 +141,7 @@ HYUNDAI_MODELS = (
       (G("fd", "Mk1 (FD)", (2007, 2012), *_mk(1), "fd", fl=2010),
        G("gd", "Mk2 (GD)", (2012, 2017), *_mk(2), "gd", fl=2015),
        G("pd", "Mk3 (PD)", (2017, 2024), *_mk(3), "pd", "pde", fl=2020)),
-      _h_std("Classic", "Comfort", "Style", "Active", "SE", "SE Nav", "Premium", "Premium SE", "Blue", "Go",
+      _h_std("Classic", "Comfort", "Style", "Active", "SE", "SE Nav", "Premium", "Premium SE", "Blue", "Go SE",
              "Edition")
       + (_H_N_LINE, _H_N_LINE_S,
          P("Turbo", "i30 turbo", "1.6 t-gdi turbo", "turbo", gens=("gd",),
@@ -164,7 +164,7 @@ HYUNDAI_MODELS = (
       _h_std("Classic", "Active", "Style", "SE", "Premium", "Blue") + (T("Black Edition", "black edition", tier=3),),
       ("mpv",), "mpv", "ix20", "ix 20"),
     M("ix35", one_gen((2010, 2015), "lm", fl=2013),
-      _h_std("Classic", "Style", "Active", "SE", "Premium", "SE Nav", "Blue") + (T("Go", "go!", tier=2),),
+      _h_std("Classic", "Style", "Active", "SE", "Premium", "SE Nav", "Blue") ,
       ("suv",), "suv", "ix35", "ix 35"),
     M("Tucson",
       (G("jm", "Mk1 (JM)", (2004, 2010), *_mk(1), "jm"),
@@ -172,12 +172,12 @@ HYUNDAI_MODELS = (
        G("nx4", "Mk3 (NX4)", (2021, 2026), *_mk(3), "nx4", fl=2024,
          engines=(E("1.6 T-GDi", 1598, "petrol", 150), E("1.6 T-GDi Hybrid", 1598, "hybrid", 230, "hev"),
                   E("1.6 T-GDi Plug-in Hybrid", 1598, "plugin-hybrid", 265, "phev")))),
-      _h_std("GSI", "CDX", "S", "SE", "SE Nav", "Premium", "Premium SE", "SE Connect", "Ultimate", "Go", "Blue")
+      _h_std("GSI", "CDX", "S", "SE", "SE Nav", "Premium", "Premium SE", "SE Connect", "Ultimate", "Go SE", "Blue")
       + (_H_N_LINE, _H_N_LINE_S, T("Sport Edition", "sport edition", tier=3)),
       ("suv",), "suv", "tucson", "tuscon"),
     M("Santa Fe",
       (G("sm", "Mk1 (SM)", (2001, 2006), *_mk(1), "sm"),
-       G("cm", "Mk2 (CM)", (2006, 2012), *_mk(2), "cm", fl=2010),
+       G("mk2", "Mk2 (CM)", (2006, 2012), *_mk(2), fl=2010),
        G("dm", "Mk3 (DM)", (2012, 2018), *_mk(3), "dm", fl=2016),
        G("tm", "Mk4 (TM)", (2018, 2024), *_mk(4), "tm", fl=2021),
        G("mx5", "Mk5 (MX5)", (2024, 2026), *_mk(5), "mx5")),
@@ -185,7 +185,7 @@ HYUNDAI_MODELS = (
       + (T("CDX+", "cdx+", "cdx plus", tier=3), T("Executive", tier=3), T("Calligraphy", tier=3)),
       ("suv",), "suv", "santa fe", "santafe", "santa-fe"),
     M("Kona",
-      (G("os", "Mk1 (OS)", (2017, 2023), *_mk(1), "os", fl=2021,
+      (G("mk1", "Mk1 (OS)", (2017, 2023), *_mk(1), fl=2021,
          engines=(E("1.0 T-GDi", 998, "petrol", 120), E("1.6 T-GDi", 1591, "petrol", 177),
                   E("1.6 GDi Hybrid", 1580, "hybrid", 141, "hev"),
                   E("Kona Electric 39kWh", None, "electric", 136, "kona electric", "electric 39kwh", "39kwh"),
@@ -196,7 +196,7 @@ HYUNDAI_MODELS = (
                   E("Kona Electric 65kWh", None, "electric", 218, "65kwh", "kona ev")))),
       _h_std("S", "SE", "SE Connect", "Premium", "Premium SE", "Ultimate", "Play", "Advance")
       + (_H_N_LINE, _H_N_LINE_S,
-         P("N", "kona n", gens=("os",), excludes=_NOT_N_LINE,
+         P("N", "kona n", gens=("mk1",), excludes=_NOT_N_LINE,
            engines=(E("2.0 T-GDi N", 1998, "petrol", 280, years=(2021, 2023)),))),
       ("suv",), "suv", "kona"),
     M("Ioniq", one_gen((2016, 2022), "ae", fl=2019,
@@ -260,8 +260,7 @@ HYUNDAI_MODELS = (
     M("iLoad", one_gen((2008, 2019), "tq", fl=2018), (T("SE", tier=2), T("S", "s", tier=1)), ("van",), "van",
       "iload", "i load", "i-load", "h1", "h-1"),
     M("Nexo", one_gen((2019, 2026)), _h_std("Premium"), ("suv",), "suv", "nexo"),
-    M("Inster", one_gen((2025, 2026)), (T("01", "inster 01", tier=1), T("02", "inster 02", tier=2), T("03", "inster 03", tier=3),
-                                        T("Cross", tier=3)),
+    M("Inster", one_gen((2025, 2026)), (T("Cross", "inster cross", tier=3),),
       ("hatchback",), "city", "inster"),
 )
 
@@ -296,7 +295,7 @@ GENESIS_MODELS = (
 
 _KIA_BODY_WORDS = (r"(?:\d\s*dr|\d\s*door|auto|automatic|manual|dct|isg|ecodynamics|hatchback|hatch|estate|"
                    r"sportswagon|sw|air|plus)")
-_KIA_ENGINE_WORDS = r"(?:crdi|cvvt|gdi|t-gdi|tgdi|mpi|isg|ecodynamics\+?|mhev|hybrid|phev)?"
+_KIA_ENGINE_WORDS = r"(?:crdi|cvvt|gdi|t gdi|tgdi|mpi|isg|ecodynamics(?: plus)?|mhev|hybrid|phev)?"
 
 
 def _kia_numbered(model_words: str, *numbers: int) -> tuple[Trim, ...]:
@@ -308,7 +307,7 @@ def _kia_numbered(model_words: str, *numbers: int) -> tuple[Trim, ...]:
                    rf"re:\b\d\.\d\s*{_KIA_ENGINE_WORDS}\s*{n}\s+{_KIA_BODY_WORDS}\b")
         if n <= 2:
             aliases += (f"{n} air",)
-        trims.append(T(str(n), *aliases, tier=min(n, 3)))
+        trims.append(T(f"Grade {n}", *aliases, tier=min(n, 3)))
     return tuple(trims)
 
 
@@ -359,26 +358,26 @@ KIA_MODELS = (
       + (_K_GT_LINE, _K_GT_LINE_S, T("Ice", tier=2), T("Mythos", tier=3), T("Halo", tier=2)),
       ("hatchback", "saloon"), "supermini", "rio"),
     M("Ceed",
-      (G("ed", "Mk1 (ED)", (2007, 2012), *_mk(1), "ed", fl=2010),
-       G("jd", "Mk2 (JD)", (2012, 2018), *_mk(2), "jd", fl=2015),
-       G("cd", "Mk3 (CD)", (2018, 2026), *_mk(3), "cd", fl=2021)),
+      (G("mk1", "Mk1 (ED)", (2007, 2012), *_mk(1), "ed", fl=2010),
+       G("mk2", "Mk2 (JD)", (2012, 2018), *_mk(2), "jd", fl=2015),
+       G("mk3", "Mk3 (CD)", (2018, 2026), *_mk(3), fl=2021)),
       _kia_numbered("ceed|cee'd|cee d", 1, 2, 3, 4)
       + _k("GS", "LS", "Strike", "Zest", "VR7", "SR7", "Connect", "Edition", "Shadow")
       + (_K_GT_LINE, _K_GT_LINE_S, T("3 Tech", "3 tech", tier=3), T("4 Tech", "4 tech", tier=3),
-         _kia_gt(("jd", "cd"), "ceed gt", "cee'd gt", "cee d gt")),
+         _kia_gt(("mk2", "mk3"), "ceed gt", "cee'd gt", "cee d gt")),
       ("hatchback", "estate"), "small-family", "ceed", "cee'd", "cee d", "c'eed",
       excludes=("proceed", "pro ceed", "pro_cee'd", "pro cee'd", "pro_ceed", "procee'd", "xceed", "x ceed",
                 "x-ceed")),
     M("ProCeed",
-      (G("ed", "Mk1 (ED pro_cee'd)", (2008, 2012), *_mk(1), "ed"),
-       G("jd", "Mk2 (JD pro_cee'd)", (2013, 2018), *_mk(2), "jd"),
-       G("cd", "Mk3 (CD shooting brake)", (2019, 2026), *_mk(3), "cd", "shooting brake")),
+      (G("mk1", "Mk1 (ED pro_cee'd)", (2008, 2012), *_mk(1), "ed"),
+       G("mk2", "Mk2 (JD pro_cee'd)", (2013, 2018), *_mk(2), "jd"),
+       G("mk3", "Mk3 (CD shooting brake)", (2019, 2026), *_mk(3), "shooting brake")),
       _kia_numbered("proceed|pro_cee'd|pro cee'd", 1, 2, 3, 4)
       + _k("GS", "LS", "Strike", "Zest", "SR7", "Shadow")
-      + (_K_GT_LINE, _K_GT_LINE_S, _kia_gt(("jd", "cd"), "proceed gt", "pro_cee'd gt", "pro cee'd gt")),
+      + (_K_GT_LINE, _K_GT_LINE_S, _kia_gt(("mk2", "mk3"), "proceed gt", "pro_cee'd gt", "pro cee'd gt")),
       ("hatchback", "estate"), "small-family", "proceed", "pro ceed", "pro_cee'd", "pro cee'd", "pro_ceed",
       "procee'd"),
-    M("XCeed", one_gen((2019, 2026), "cd", fl=2022),
+    M("XCeed", one_gen((2019, 2026), fl=2022),
       _kia_numbered("xceed|x ceed", 2, 3, 4) + (_K_FIRST, _K_GT_LINE, _K_GT_LINE_S) + _k("Edition"),
       ("hatchback", "suv"), "small-family", "xceed", "x ceed", "x-ceed"),
     M("Stinger", one_gen((2017, 2023), "ck", fl=2021),
@@ -388,7 +387,7 @@ KIA_MODELS = (
       ("hatchback",), "exec", "stinger"),
     M("Sportage",
       (G("mk1", "Mk1", (1995, 2003), *_mk(1), "ja", "k00"),
-       G("km", "Mk2 (KM)", (2005, 2010), *_mk(2), "km", fl=2008),
+       G("mk2", "Mk2 (KM)", (2005, 2010), *_mk(2), fl=2008),
        G("sl", "Mk3 (SL)", (2010, 2016), *_mk(3), "sl", fl=2014),
        G("ql", "Mk4 (QL)", (2016, 2021), *_mk(4), "ql", fl=2018,
          engines=(E("1.6 GDi", 1591, "petrol", 132), E("1.6 T-GDi", 1591, "petrol", 177),
@@ -431,10 +430,10 @@ KIA_MODELS = (
     M("EV3", one_gen((2024, 2026)), (T("Air", tier=1), _K_GT_LINE, _K_GT_LINE_S), ("suv",), "suv", "ev3"),
     M("EV9", one_gen((2023, 2026)), (T("Air", tier=1), _K_GT_LINE, _K_GT_LINE_S), ("suv",), "suv", "ev9"),
     M("Soul",
-      (G("am", "Mk1 (AM)", (2009, 2013), *_mk(1), "am", fl=2012),
-       G("ps", "Mk2 (PS)", (2014, 2019), *_mk(2), "ps",
+      (G("mk1", "Mk1 (AM)", (2009, 2013), *_mk(1), fl=2012),
+       G("mk2", "Mk2 (PS)", (2014, 2019), *_mk(2),
          engines=(E("Soul EV 27kWh", None, "electric", 110, "soul ev", "27kwh"),)),
-       G("sk3", "Mk3 (SK3, e-Soul)", (2019, 2023), *_mk(3), "sk3",
+       G("mk3", "Mk3 (SK3, e-Soul)", (2019, 2023), *_mk(3), "sk3",
          engines=(E("e-Soul 64kWh", None, "electric", 204, "e-soul", "esoul", "e soul"),))),
       _kia_numbered("soul|e-soul", 1, 2, 3, 4)
       + (T("Quantum", tier=3), T("Connect", tier=2), T("Mixx", tier=3), T("Echo", tier=2), T("Shaker", tier=3),
@@ -733,7 +732,7 @@ LAND_ROVER_MODELS = (
           "R-Dynamic S", "R-Dynamic SE", "R-Dynamic HSE", "Black", "Dynamic SE", "Dynamic HSE"),
       ("suv",), "suv", "discovery sport", "disco sport", "discovery-sport"),
     M("Freelander",
-      (G("l314", "Freelander 1 (L314)", (1997, 2006), "freelander 1", "l314", "fl1", "td4", "mk1", fl=2003,
+      (G("l314", "Freelander 1 (L314)", (1997, 2006), "freelander 1", "l314", "fl1", "mk1", fl=2003,
          engines=(E("2.0 Td4", 1951, "diesel", 112, "td4"), E("1.8 K-series", 1796, "petrol", 120),
                   E("2.5 V6", 2497, "petrol", 177, "kv6", "v6"))),
        G("l359", "Freelander 2 (L359)", (2006, 2014), "freelander 2", "l359", "fl2", "mk2", fl=2010,
@@ -994,7 +993,7 @@ JAGUAR_MODELS = (
 # ---------------------------------------------------------------------------
 
 _TESLA_SR = T("Standard Range", "standard range plus", "standard range", "sr+", "sr plus", "standard plus",
-              "rear-wheel drive", "rear wheel drive", "rwd", "standard", tier=1, slug="standard-range")
+              "rear-wheel drive", "rear wheel drive", "rwd", tier=1, slug="standard-range")
 _TESLA_LR = T("Long Range", "long range", "lr awd", "dual motor long range", "lr", tier=3,
               excludes=("performance",))
 
@@ -1002,8 +1001,8 @@ TESLA_MODELS = (
     M("Model S",
       (G("mk1", "Mk1", (2014, 2021), *_mk(1), "pre-facelift", fl=2016),
        G("refresh", "2021 refresh", (2021, 2026), "refresh", "2021 refresh", "palladium")),
-      (T("60", "60d", "60 kwh", "s60", "70d", "70 kwh", "75d", "75 kwh", "s75d", tier=1, slug="60-75"),
-       T("85/90", "85d", "85 kwh", "s85", "90d", "90 kwh", "s90d", tier=2, slug="85-90", excludes=("p85", "p90")),
+      (T("60-75 kWh", "60d", "60 kwh", "s60", "70d", "70 kwh", "75d", "75 kwh", "s75d", tier=1, slug="60-75"),
+       T("85-90 kWh", "85d", "85 kwh", "s85", "90d", "90 kwh", "s90d", tier=2, slug="85-90", excludes=("p85", "p90")),
        T("Long Range", "long range", "100d", "100 kwh", "s100d", tier=3, excludes=("p100d", "plaid")),
        P("Performance", "performance", "p85", "p85+", "p85d", "p90d", "p100d", "ludicrous", perf="super",
          gens=("mk1",), excludes=("plaid",),
@@ -1107,8 +1106,7 @@ CHEVROLET_MODELS = (
     M("Corvette",
       (G("c5", "C5", (1997, 2004), "c5"), G("c6", "C6", (2005, 2013), "c6"), G("c7", "C7", (2014, 2019), "c7"),
        G("c8", "C8", (2020, 2026), "c8")),
-      (T("Stingray", "stingray", tier=3), T("Coupe", "corvette coupe", tier=2),
-       T("Convertible", "corvette convertible", tier=2), T("3LT", "3lt", tier=3), T("2LT", "2lt", tier=2),
+      (T("Stingray", "stingray", tier=3), T("3LT", "3lt", tier=3), T("2LT", "2lt", tier=2),
        P("Grand Sport", "grand sport", gens=("c6", "c7"), engines=(E("6.2 V8 LS3/LT1", 6162, "petrol", 466),)),
        P("Z06", "z06", perf="super", engines=(E("5.7 LS6", 5665, "petrol", 405, "ls6", years=(2001, 2004)),
                                                E("7.0 LS7", 7011, "petrol", 512, "ls7", years=(2006, 2013)),
@@ -1223,7 +1221,7 @@ LOTUS_MODELS = (
       (G("s1", "S1", (1996, 2001), "s1", "series 1", *_mk(1)),
        G("s2", "S2", (2001, 2011), "s2", "series 2", *_mk(2), fl=2006),
        G("s3", "S3", (2011, 2021), "s3", "series 3", *_mk(3))),
-      (T("1.8", "elise 1.8", "k series", tier=2, gens=("s1", "s2")), T("S", "elise s", tier=2, excludes=("111s", "sc")),
+      (T("S", "elise s", tier=2, excludes=("111s", "sc")),
        T("Sport 135", "sport 135", tier=3, gens=("s1",)), T("Club Racer", "club racer", tier=3),
        P("111S", "111s", "111 s", perf="warm", gens=("s1", "s2"),
          engines=(E("1.8 VVC", 1796, "petrol", 145, "vvc", years=(1999, 2001)),
@@ -1244,8 +1242,7 @@ LOTUS_MODELS = (
       (G("s1", "S1", (2000, 2001), "s1", "series 1"),
        G("s2", "S2", (2004, 2011), "s2", "series 2"),
        G("s3", "S3 (V6)", (2012, 2021), "s3", "series 3", "v6")),
-      (T("Exige", "exige 1.8", tier=2, slug="base", gens=("s1", "s2")),
-       P("S", "exige s", "exige s 240", "exige s 260", excludes=("sport 350", "sport 380", "sport 410", "cup"),
+      (P("S", "exige s", "exige s 240", "exige s 260", excludes=("sport 350", "sport 380", "sport 410", "cup"),
          engines=(E("1.8 2ZZ Supercharged 220", 1796, "petrol", 220, years=(2006, 2008)),
                   E("1.8 2ZZ Supercharged 240", 1796, "petrol", 240, years=(2008, 2011)),
                   E("3.5 V6 Supercharged S", 3456, "petrol", 350, years=(2012, 2016)))),
@@ -1260,7 +1257,7 @@ LOTUS_MODELS = (
        P("Cup 430", "cup 430", perf="super", gens=("s3",), engines=(E("3.5 V6 Supercharged 430", 3456, "petrol", 436),))),
       ("coupe", "convertible"), "sports", "exige"),
     M("Evora", one_gen((2009, 2021), fl=2015, engines=(E("3.5 V6", 3456, "petrol", 280),)),
-      (T("Evora", "evora 3.5", tier=2, slug="base"), T("Sport Racer", "sport racer", tier=3),
+      (T("Sport Racer", "sport racer", tier=3),
        P("S", "evora s", excludes=("ips",), engines=(E("3.5 V6 Supercharged S", 3456, "petrol", 350),)),
        P("400", "evora 400", engines=(E("3.5 V6 Supercharged 400", 3456, "petrol", 406),)),
        P("Sport 410", "sport 410", "evora sport 410", perf="super",
@@ -1275,7 +1272,7 @@ LOTUS_MODELS = (
        P("V6", "v6", "v6 first edition", "emira v6", engines=(E("3.5 V6 Supercharged", 3456, "petrol", 405),))),
       ("coupe",), "sports", "emira"),
     M("Eletre", one_gen((2023, 2026), engines=(E("112kWh", None, "electric", 612),)),
-      (T("Eletre", "eletre 600", tier=2, slug="base"), T("S", "eletre s", tier=3),
+      (T("S", "eletre s", tier=3),
        P("R", "eletre r", perf="super", engines=(E("112kWh R", None, "electric", 918),))),
       ("suv",), "suv", "eletre"),
     M("Emeya", one_gen((2024, 2026)), (T("S", "emeya s", tier=2),), ("saloon",), "luxury", "emeya"),
@@ -1643,7 +1640,7 @@ BENTLEY_MODELS = (
        P("Speed", "speed", perf="super", engines=(E("6.0 W12 Speed", 5950, "petrol", 635),))),
       ("suv",), "luxury", "bentayga"),
     M("Mulsanne", one_gen((2010, 2020), fl=2016),
-      (T("Mulsanne", "mulsanne 6.75", tier=2, slug="base"), T("EWB", "ewb", tier=3),
+      (T("EWB", "ewb", tier=3),
        P("Speed", "speed", "mulsanne speed", perf="hot", engines=(E("6.75 V8 Speed", 6752, "petrol", 537),))),
       ("saloon",), "luxury", "mulsanne"),
     M("Arnage", one_gen((1998, 2009)),
@@ -1658,9 +1655,8 @@ BENTLEY_MODELS = (
 )
 
 ROLLS_ROYCE_MODELS = (
-    M("Phantom", (G("vii", "Phantom VII", (2003, 2017), "vii", "7", fl=2012), G("viii", "Phantom VIII", (2018, 2026), "viii", "8")),
-      (T("EWB", "ewb", "extended wheelbase", tier=3), T("Drophead", "drophead", "drophead coupe", tier=3),
-       T("Coupe", "phantom coupe", tier=3)),
+    M("Phantom", (G("vii", "Phantom VII", (2003, 2017), "vii", "phantom 7", fl=2012), G("viii", "Phantom VIII", (2018, 2026), "viii", "phantom 8")),
+      (T("EWB", "ewb", "extended wheelbase", tier=3), T("Drophead", "drophead", "drophead coupe", tier=3)),
       ("saloon", "coupe", "convertible"), "luxury", "phantom"),
     M("Ghost", (G("mk1", "Mk1", (2010, 2020), *_mk(1), fl=2014), G("mk2", "Mk2", (2021, 2026), *_mk(2))),
       (T("EWB", "ewb", tier=3), T("Series II", "series ii", "series 2", tier=3),
@@ -1686,7 +1682,7 @@ ASTON_MARTIN_MODELS = (
     M("Vantage",
       (G("v8-vantage", "V8 Vantage (2005-2017)", (2005, 2018), "v8 vantage", "ay", fl=2008,
          engines=(E("4.3 V8", 4280, "petrol", 385), E("4.7 V8", 4735, "petrol", 426))),
-       G("2018", "Vantage (2018+)", (2018, 2026), "new vantage", "2018 vantage",
+       G("mk2", "Vantage (2018+)", (2018, 2026), "new vantage", "2018 vantage",
          engines=(E("4.0 V8 Twin Turbo", 3982, "petrol", 510), E("4.0 V8 Twin Turbo 665", 3982, "petrol", 665)))),
       (T("N400", "n400", tier=3), T("N420", "n420", tier=3), T("Roadster", "vantage roadster", tier=3),
        T("AMR", "vantage amr", tier=3),
@@ -1697,7 +1693,7 @@ ASTON_MARTIN_MODELS = (
        P("V12 Vantage S", "v12 vantage s", "v12 s", perf="super", engines=(E("5.9 V12 S", 5935, "petrol", 573),)),
        P("GT8", "gt8", perf="super", gens=("v8-vantage",), engines=(E("4.7 V8 GT8", 4735, "petrol", 446),)),
        P("GT12", "gt12", perf="super", gens=("v8-vantage",), engines=(E("5.9 V12 GT12", 5935, "petrol", 600),)),
-       P("F1 Edition", "f1 edition", perf="super", gens=("2018",), engines=(E("4.0 V8 535", 3982, "petrol", 535),))),
+       P("F1 Edition", "f1 edition", perf="super", gens=("mk2",), engines=(E("4.0 V8 535", 3982, "petrol", 535),))),
       ("coupe", "convertible"), "sports", "vantage", "v8 vantage", "v12 vantage"),
     M("DB7", one_gen((1994, 2004)),
       (T("i6", "db7 i6", tier=2), P("Vantage", "db7 vantage", "vantage", perf="hot", excludes=("gt",),
@@ -1713,14 +1709,15 @@ ASTON_MARTIN_MODELS = (
       ("coupe", "convertible"), "sports", "db11"),
     M("DB12", one_gen((2023, 2026)), (T("Volante", "volante", tier=3),), ("coupe", "convertible"), "sports", "db12"),
     M("DBS",
-      (G("2007", "DBS (2007-2012)", (2007, 2012), "dbs v12"), G("superleggera", "DBS Superleggera", (2018, 2023),
+      (G("mk1", "DBS (2007-2012)", (2007, 2012), "dbs v12"), G("superleggera", "DBS Superleggera", (2018, 2023),
                                                                  "superleggera", "dbs superleggera")),
       (T("Volante", "volante", tier=3), P("770 Ultimate", "770 ultimate", perf="super",
                                           engines=(E("5.2 V12 770", 5204, "petrol", 770),))),
       ("coupe", "convertible"), "sports", "dbs", "dbs superleggera"),
     M("Vanquish",
-      (G("2001", "Vanquish (2001-2007)", (2001, 2007), "v12 vanquish"), G("2012", "Vanquish (2012-2018)", (2012, 2018)),
-       G("2024", "Vanquish (2024+)", (2024, 2026))),
+      (G("mk1", "Vanquish Mk1 (2001-2007)", (2001, 2007), "v12 vanquish", *_mk(1)),
+       G("mk2", "Vanquish Mk2 (2012-2018)", (2012, 2018), *_mk(2)),
+       G("mk3", "Vanquish Mk3 (2024+)", (2024, 2026), *_mk(3))),
       (T("Volante", "volante", tier=3),
        P("S", "vanquish s", excludes=("s ultimate",), engines=(E("5.9 V12 S", 5935, "petrol", 520, years=(2004, 2007)),
                                                               E("5.9 V12 S 600", 5935, "petrol", 600, years=(2017, 2018))))),
@@ -1819,10 +1816,10 @@ LEAPMOTOR_MODELS = (
 )
 
 ORA_MODELS = (
-    M("03", one_gen((2022, 2026), engines=(E("48kWh", None, "electric", 171), E("63kWh", None, "electric", 171))),
+    M("Ora 03", one_gen((2022, 2026), engines=(E("48kWh", None, "electric", 171), E("63kWh", None, "electric", 171))),
       (T("Pure", tier=1), T("Pure+", "pure+", "pure plus", tier=2), T("Pro", tier=2), T("Ultra", tier=3),
        P("GT", "ora 03 gt", "gt", perf="warm", engines=(E("63kWh GT", None, "electric", 171),))),
-      ("hatchback",), "small-family", "ora 03", "03", "funky cat", "funkycat"),
+      ("hatchback",), "small-family", "ora 03", "funky cat", "funkycat"),
 )
 
 XPENG_MODELS = (
@@ -1888,7 +1885,7 @@ MAKES: list[Make] = [
     Make("Genesis", "genesis", ("genesis",), GENESIS_MODELS),
     Make("MG", "mg", ("mg", "mg motor", "mg rover", "m.g."), MG_MODELS),
     Make("Rover", "rover", ("rover",), ROVER_MODELS),
-    Make("Land Rover", "land-rover", ("land rover", "landrover", "land-rover", "lr"), LAND_ROVER_MODELS),
+    Make("Land Rover", "land-rover", ("land rover", "landrover", "land-rover"), LAND_ROVER_MODELS),
     Make("Jaguar", "jaguar", ("jaguar", "jag"), JAGUAR_MODELS),
     Make("Tesla", "tesla", ("tesla",), TESLA_MODELS),
     Make("Polestar", "polestar", ("polestar",), POLESTAR_MODELS),

@@ -37,7 +37,7 @@ def _mk(n: int, *extra: str) -> tuple[str, ...]:
 
 def _slugify(text: str) -> str:
     out = []
-    for ch in text.lower():
+    for ch in text.lower().replace("+", " plus"):
         out.append(ch if ch.isalnum() else "-")
     slug = "".join(out)
     while "--" in slug:
@@ -181,7 +181,7 @@ FIESTA = _m(
         _F_FREESTYLE, _F_ZETEC, _F_ZETEC_CLIMATE, _F_ZETEC_S, _F_ZETEC_EDITION, _F_TITANIUM, _F_TITANIUM_X,
         _F_ST_LINE, _F_ST_LINE_X, _F_ST_LINE_VIGNALE, _F_VIGNALE, _F_ACTIVE, _F_ECONETIC, _F_TREND,
         _t("Si", "si", tier=3, gens=("mk3",)), _F_GHIA_X,
-        _t("Metal", tier=3, perf="warm", gens=("mk7",)),
+        _t("Metal", tier=3, perf="warm", gens=("mk6",)),
         _p("XR2i", "xr2i", "xr2 i", "xr2", gens=("mk3",), engines=(
             _e("1.6 CVH EFi", 1596, "petrol", 110, "1.6i"), _e("1.8 Zeta 16v", 1796, "petrol", 130, "1.8 16v"))),
         _p("RS Turbo", "rs turbo", "rsturbo", gens=("mk3",), engines=(
@@ -1468,7 +1468,7 @@ XANTIA = _m("Xantia", "xantia", ("xantia",), (_g("mk1", "Xantia", 1993, 2001, *_
 ZX = _m("ZX", "zx", ("zx",), (_g("mk1", "ZX", 1991, 1998, *_mk(1)),),
         (_t("Reflex", tier=1), _t("Aura", tier=2), _t("Avantage", tier=1), _t("Furio", tier=4),
          _p("Volcane", "volcane", perf="warm", engines=(_e("1.9 Volcane", 1905, "petrol", 122),)),
-         _p("16v", "16v", "zx 16v", slug="16v", engines=(_e("2.0 16v", 1998, "petrol", 155),))),
+         _p("16v", "zx 16v", slug="16v", engines=(_e("2.0 16v", 1998, "petrol", 155),))),
         ("hatchback",), "small-family")
 AX = _m("AX", "ax", ("ax",), (_g("mk1", "AX", 1987, 1998, *_mk(1)),),
         (_t("10E", "10e", tier=1), _t("Forte", tier=2), _t("Debut", tier=1), _t("Spree", tier=1),
@@ -1477,7 +1477,7 @@ AX = _m("AX", "ax", ("ax",), (_g("mk1", "AX", 1987, 1998, *_mk(1)),),
         ("hatchback",), "supermini")
 BX = _m("BX", "bx", ("bx",), (_g("mk1", "BX", 1985, 1994, *_mk(1)),),
         (_t("TGE", tier=1), _t("TZD", tier=2), _t("TZI", tier=2),
-         _p("GTi", "gti", "gti 16v", "16v", engines=(_e("1.9 GTi", 1905, "petrol", 125), _e("1.9 16v", 1905, "petrol", 160)))),
+         _p("GTi", "gti", "gti 16v", engines=(_e("1.9 GTi", 1905, "petrol", 125), _e("1.9 16v", 1905, "petrol", 160)))),
         ("hatchback", "estate"), "family")
 
 _DS_CLASSIC_TRIMS = (
@@ -1635,7 +1635,7 @@ CLIO = _m(
         _R_BILLABONG, _R_OASIS, _R_RIPCURL, _R_IMUSIC, _R_GT, _R_URBAN_NIGHT, _t("Sport", "clio sport", "sport 16v", tier=3),
         _t("Dynamique TomTom", "tomtom", tier=2), _t("Gordini", "gordini", tier=4, gens=("clio-3", "clio-4"),
                                                        excludes=("gordini 200", "gordini rs")),
-        _p("16v", "16v", "clio 16v", "16 valve", gens=("clio-1",), slug="16v", engines=(_e("1.8 16v", 1764, "petrol", 137, "1.8 16v"),)),
+        _p("16v", "clio 16v", "16 valve", "clio 1.8 16v", gens=("clio-1",), slug="16v", engines=(_e("1.8 16v", 1764, "petrol", 137, "1.8 16v"),)),
         _p("Williams", "williams", "clio williams", gens=("clio-1",), engines=(_e("2.0 16v Williams", 1998, "petrol", 150, "f7r"),)),
         _p("Renaultsport 172", "172", "rs 172", "rs172", "sport 172", "renaultsport 172", "172 cup", slug="rs-172",
            gens=("clio-2",), engines=(_e("2.0 16v 172", 1998, "petrol", 172, "f4r"),)),
@@ -1885,3 +1885,563 @@ SPRING = _m("Spring", "spring", ("spring",), (_g("mk1", "Spring", 2024, 2026, *_
 BIGSTER = _m("Bigster", "bigster", ("bigster",), (_g("mk1", "Bigster", 2025, 2026, *_mk(1)),), _D_TRIMS, ("suv",), "suv")
 
 DACIA = Make("Dacia", "dacia", ("dacia",), (SANDERO, SANDERO_STEPWAY, DUSTER, LOGAN, JOGGER, SPRING, BIGSTER))
+
+
+# ---------------------------------------------------------------------------
+# Fiat
+# ---------------------------------------------------------------------------
+
+_FI_POP = _t("Pop", tier=1, excludes=("pop star",))
+_FI_POP_STAR = _t("Pop Star", "pop star", "popstar", tier=2)
+_FI_EASY = _t("Easy", "easy", "easy plus", tier=1)
+_FI_ACTIVE = _t("Active", tier=1, excludes=("active sport",))
+_FI_DYNAMIC = _t("Dynamic", tier=2)
+_FI_EMOTION = _t("Emotion", tier=3)
+_FI_ELEGANZA = _t("Eleganza", tier=3)
+_FI_LOUNGE = _t("Lounge", tier=3)
+_FI_SPORT = _t("Sport", tier=4)
+_FI_MYLIFE = _t("MyLife", "mylife", "my life", tier=2)
+_FI_SPORTING = _t("Sporting", tier=4, perf="warm")
+_FI_CROSS = _t("Cross", "cross", tier=3)
+_FI_STREET = _t("Street", tier=2)
+_FI_MIRROR = _t("Mirror", tier=3)
+_FI_HEY = _t("Hey Google", "hey google", tier=2)
+_FI_ICON = _t("Icon", tier=3)
+_FI_CITY_LIFE = _t("City Life", "city life", tier=2)
+_FI_LIFE = _t("Life", tier=2)
+_FI_TOP = _t("Top", "top", tier=3)
+_FI_RED = _t("Red", "(red)", "red edition", tier=3)
+_FI_CONNECT = _t("Connect", tier=2)
+_FI_ABARTH_EXCL = ("abarth", "595", "695")
+
+FIAT_500 = _m("500", "500", ("500", "500c", "500e", "fiat 500"),
+              (_g("mk1", "500 (312)", 2008, 2024, "312", "mk1", "mk 1", fl=2015, engines=(
+                  _e("1.2 8v", 1242, "petrol", 69, "1.2"), _e("1.4 16v", 1368, "petrol", 100, "1.4"),
+                  _e("0.9 TwinAir", 875, "petrol", 85, "twinair", "0.9"), _e("1.0 Mild Hybrid", 999, "hybrid", 70, "mild hybrid", "hybrid"),
+                  _e("1.3 MultiJet", 1248, "diesel", 95, "multijet", "1.3 multijet"))),
+               _g("electric", "500 Electric (332)", 2021, 2026, "332", "500 electric", "new 500", "500e", engines=(
+                   _e("24kWh", None, "electric", 95, "24kwh"), _e("42kWh", None, "electric", 118, "42kwh")))),
+              (_FI_POP, _FI_POP_STAR, _FI_LOUNGE, _FI_SPORT, _FI_MIRROR, _FI_HEY, _FI_ICON, _FI_RED, _FI_CONNECT, _FI_TOP,
+               _t("Cult", tier=3), _t("Star", tier=3), _t("Rock", tier=4), _t("Dolcevita", "dolcevita", "dolce vita", tier=3),
+               _t("Collezione", tier=3), _t("Riva", tier=3), _t("Gucci", tier=3), _t("Colour Therapy", "colour therapy", tier=2),
+               _t("By Diesel", "by diesel", tier=3), _t("Anniversario", tier=3), _t("Club", tier=2), _t("Action", tier=1),
+               _t("Passion", tier=2), _t("La Prima", "la prima", tier=3), _t("S", "500s", "500 s", tier=4), _t("Lounge Plus", "lounge plus", tier=3)),
+              ("hatchback", "convertible"), "city", excludes=_FI_ABARTH_EXCL + ("500x", "500 x", "500l", "500 l"))
+
+FIAT_500X = _m("500X", "500x", ("500x", "500 x"), (_g("mk1", "500X", 2015, 2024, *_mk(1), fl=2018),),
+               (_FI_POP, _FI_POP_STAR, _FI_LOUNGE, _FI_SPORT, _FI_CROSS, _FI_MIRROR, _FI_CONNECT, _FI_RED,
+                _t("Cross Plus", "cross plus", tier=3), _t("City Cross", "city cross", tier=2), _t("Dolcevita", tier=3)),
+               ("suv",), "suv")
+FIAT_500L = _m("500L", "500l", ("500l", "500 l"), (_g("mk1", "500L", 2013, 2022, *_mk(1), fl=2017),),
+               (_FI_POP, _FI_POP_STAR, _FI_LOUNGE, _FI_CROSS, _FI_MIRROR, _t("Trekking", tier=3), _t("MPW", "mpw", tier=3),
+                _t("Living", tier=3), _t("Easy", tier=1)), ("mpv",), "mpv")
+
+PUNTO = _m("Punto", "punto", ("punto", "grande punto", "punto evo"),
+           (_g("mk1", "Punto (176)", 1994, 1999, "176", *_mk(1)),
+            _g("mk2", "Punto (188)", 1999, 2006, "188", *_mk(2), "mk2b", fl=2003),
+            _g("grande-punto", "Grande Punto (199)", 2005, 2010, "grande punto", "grande", "199"),
+            _g("punto-evo", "Punto Evo", 2009, 2012, "punto evo", "evo"),
+            _g("punto-2012", "Punto (2012-2018)", 2012, 2018, "punto 2012")),
+           (_t("S", "punto s", tier=1), _t("SX", tier=2), _t("ELX", tier=3), _FI_ACTIVE, _FI_DYNAMIC, _FI_ELEGANZA,
+            _t("Active Sport", "active sport", tier=4), _FI_SPORTING, _t("Sound", tier=2), _FI_MYLIFE, _FI_EASY, _FI_POP,
+            _FI_LOUNGE, _t("Racing", tier=4), _t("Emotion", tier=3), _t("GP", "gp", tier=2), _t("Sporting T-Jet", "t-jet", tier=4, perf="warm"),
+            _p("GT", "gt", "punto gt", "gt turbo", gens=("mk1",), engines=(_e("1.4 GT Turbo", 1372, "petrol", 133, "1.4 turbo"),)),
+            _p("HGT", "hgt", gens=("mk2",), perf="warm", engines=(_e("1.8 16v HGT", 1747, "petrol", 130, "1.8 16v"),))),
+           ("hatchback",), "supermini", excludes=("abarth",))
+
+PANDA = _m("Panda", "panda", ("panda",),
+           (_g("mk1", "Panda (141)", 1985, 2003, "141", *_mk(1)),
+            _g("mk2", "Panda (169)", 2004, 2012, "169", *_mk(2), engines=(
+                _e("1.1", 1108, "petrol", 54, "1.1"), _e("1.2", 1242, "petrol", 60, "1.2"), _e("1.3 MultiJet", 1248, "diesel", 70, "multijet"))),
+            _g("mk3", "Panda (319)", 2012, 2024, "319", *_mk(3), fl=2021, engines=(
+                _e("1.2", 1242, "petrol", 69, "1.2"), _e("0.9 TwinAir", 875, "petrol", 85, "twinair"),
+                _e("1.0 Mild Hybrid", 999, "hybrid", 70, "mild hybrid", "hybrid"), _e("1.3 MultiJet", 1248, "diesel", 75, "multijet")))),
+           (_FI_ACTIVE, _FI_DYNAMIC, _FI_ELEGANZA, _FI_EMOTION, _FI_LOUNGE, _FI_POP, _FI_EASY, _FI_MYLIFE, _FI_SPORT,
+            _FI_CROSS, _FI_HEY, _FI_LIFE, _FI_CITY_LIFE, _FI_RED, _FI_ICON,
+            _t("4x4", "4x4", tier=3), _t("Trekking", tier=3), _t("City Cross", "city cross", tier=3), _t("Climbing", tier=3),
+            _t("Alessi", tier=3), _t("Eco", tier=1), _t("Garmin", tier=3), _t("Hollywood", tier=2),
+            _p("100HP", "100hp", "100 hp", "100bhp", gens=("mk2",), engines=(_e("1.4 16v 100HP", 1368, "petrol", 100, "1.4 16v"),))),
+           ("hatchback",), "city", excludes=("grande panda",))
+GRANDE_PANDA = _m("Grande Panda", "grande-panda", ("grande panda",), (_g("mk1", "Grande Panda", 2025, 2026, *_mk(1)),),
+                  (_t("Pop", tier=1), _t("Icon", tier=3), _t("La Prima", "la prima", tier=3)), ("hatchback", "suv"), "supermini")
+
+TIPO = _m("Tipo", "tipo", ("tipo",),
+          (_g("mk1", "Tipo (160)", 1988, 1995, *_mk(1)),
+           _g("mk2", "Tipo (356)", 2016, 2022, "356", *_mk(2), fl=2021, engines=(
+               _e("1.4", 1368, "petrol", 95, "1.4"), _e("1.4 T-Jet", 1368, "petrol", 120, "t-jet"),
+               _e("1.0 T3", 999, "petrol", 100, "1.0"), _e("1.6 MultiJet", 1598, "diesel", 120, "1.6 multijet")))),
+          (_FI_EASY, _FI_LOUNGE, _FI_MIRROR, _FI_POP, _FI_SPORT, _FI_CROSS, _FI_LIFE, _FI_CITY_LIFE, _FI_STREET,
+           _t("S-Design", "s-design", "s design", tier=4),
+           _p("Sedicivalvole", "sedicivalvole", "tipo 16v", gens=("mk1",), engines=(_e("2.0 16v", 1995, "petrol", 148),))),
+          ("hatchback", "estate", "saloon"), "small-family")
+
+BRAVO = _m("Bravo", "bravo", ("bravo", "brava"),
+           (_g("mk1", "Bravo/Brava (182)", 1995, 2001, *_mk(1)), _g("mk2", "Bravo (198)", 2007, 2014, *_mk(2), engines=(
+               _e("1.4 T-Jet 120", 1368, "petrol", 120, "t-jet 120"), _e("1.4 T-Jet 150", 1368, "petrol", 150, "t-jet 150"),
+               _e("1.6 MultiJet", 1598, "diesel", 120, "1.6 multijet"), _e("1.9 MultiJet", 1910, "diesel", 150, "1.9 multijet")))),
+           (_t("S", "bravo s", tier=1), _t("SX", tier=2), _t("ELX", tier=3), _FI_ACTIVE, _FI_DYNAMIC, _FI_EMOTION, _FI_SPORT, _FI_MYLIFE,
+            _p("HGT", "hgt", gens=("mk1",), engines=(_e("2.0 20v HGT", 1998, "petrol", 147, "2.0 20v"),))),
+           ("hatchback",), "small-family")
+
+STILO = _m("Stilo", "stilo", ("stilo",), (_g("mk1", "Stilo", 2001, 2007, *_mk(1)),),
+           (_FI_ACTIVE, _FI_DYNAMIC, _FI_ELEGANZA, _FI_SPORTING, _t("Schumacher", "schumacher", "michael schumacher", tier=4),
+            _t("Multiwagon", "multiwagon", tier=2),
+            _p("Abarth", "abarth", "stilo abarth", engines=(_e("2.4 20v Abarth", 2446, "petrol", 170, "2.4 20v"),))),
+           ("hatchback", "estate"), "small-family")
+SEICENTO = _m("Seicento", "seicento", ("seicento", "600"), (_g("mk1", "Seicento", 1998, 2010, *_mk(1)),),
+              (_t("S", "seicento s", tier=1), _t("SX", tier=2), _t("Sole", tier=2), _t("Citymatic", tier=2),
+               _t("Michael Schumacher", "schumacher", tier=4), _t("Elettra", tier=2),
+               _p("Sporting", "sporting", "sporting abarth", "abarth", perf="warm", engines=(_e("1.1 Sporting", 1108, "petrol", 54, "1.1"),))),
+              ("hatchback",), "city")
+FIAT_600 = _m("600 (2024)", "600-2024", ("600e", "600 hybrid", "fiat 600e"), (_g("mk1", "600", 2024, 2026, *_mk(1)),),
+              (_t("Red", tier=2), _t("La Prima", "la prima", tier=3)), ("suv",), "suv")
+DOBLO = _van("Doblo", "doblo", ("doblo", "doblò"),
+             (_g("mk1", "Doblo I", 2001, 2010, *_mk(1)), _g("mk2", "Doblo II", 2010, 2022, *_mk(2)), _g("mk3", "Doblo III", 2023, 2026, *_mk(3))),
+             (_t("SX", tier=2), _t("Tecnico", tier=3), _t("Active", tier=1), _t("Dynamic", tier=2), _t("Maxi", tier=2), _t("Eleganza", tier=3)))
+DUCATO = _van("Ducato", "ducato", ("ducato",),
+              (_g("mk2", "Ducato II", 1994, 2006, *_mk(2)), _g("mk3", "Ducato III", 2006, 2026, *_mk(3), fl=2014)),
+              (_t("Tecnico", tier=3), _t("Maxi", tier=2), _t("Multijet", "multijet", tier=2)))
+SCUDO = _van("Scudo", "scudo", ("scudo",), (_g("mk1", "Scudo I", 1996, 2006, *_mk(1)), _g("mk2", "Scudo II", 2007, 2016, *_mk(2)),
+                                             _g("mk3", "Scudo III", 2022, 2026, *_mk(3))),
+             (_t("Comfort", tier=2), _t("SX", tier=2)))
+FIORINO = _van("Fiorino", "fiorino", ("fiorino", "qubo"), (_g("mk3", "Fiorino/Qubo", 2008, 2019, *_mk(3)),),
+               (_t("SX", tier=2), _t("Tecnico", tier=3), _t("Active", tier=1), _t("Dynamic", tier=2), _t("Lounge", tier=3)))
+TALENTO = _van("Talento", "talento", ("talento",), (_g("mk1", "Talento", 2016, 2021, *_mk(1)),),
+               (_t("SX", tier=2), _t("Tecnico", tier=3)))
+FULLBACK = _m("Fullback", "fullback", ("fullback",), (_g("mk1", "Fullback", 2016, 2019, *_mk(1)),),
+              (_t("SX", tier=2), _t("LX", tier=3), _t("Cross", tier=4)), ("pickup",), "van")
+FIAT_124 = _m("124 Spider", "124-spider", ("124 spider", "124"), (_g("mk1", "124 Spider", 2016, 2020, *_mk(1), engines=(
+    _e("1.4 MultiAir Turbo", 1368, "petrol", 140, "multiair"),)),),
+    (_t("Classica", tier=1), _t("Lusso", tier=3, excludes=("lusso plus",)), _t("Lusso Plus", "lusso plus", tier=3),
+     _t("Europa", tier=3), _t("Anniversario", tier=3)),
+    ("convertible",), "sports", excludes=("abarth",))
+MULTIPLA = _m("Multipla", "multipla", ("multipla",), (_g("mk1", "Multipla", 1999, 2010, *_mk(1), fl=2004),),
+              (_t("SX", tier=2), _t("ELX", tier=3), _FI_DYNAMIC, _FI_ELEGANZA, _FI_ACTIVE), ("mpv",), "mpv")
+FIAT_COUPE = _m("Coupe", "coupe", ("fiat coupe", "coupe 16v", "coupe 20v", "coupe turbo"), (_g("mk1", "Coupe", 1994, 2000, *_mk(1)),),
+                (_t("16v", "16v", tier=2), _t("20v", "20v", tier=3, perf="warm"),
+                 _p("Turbo", "turbo", "20v turbo", "16v turbo", "plus", "limited edition", engines=(
+                     _e("2.0 16v Turbo", 1995, "petrol", 195, "16v turbo"), _e("2.0 20v Turbo", 1998, "petrol", 220, "20v turbo")))),
+                ("coupe",), "sports")
+BARCHETTA = _m("Barchetta", "barchetta", ("barchetta",), (_g("mk1", "Barchetta", 1995, 2005, *_mk(1)),),
+               (_t("Barchetta", "base", slug="base", tier=2), _t("Riviera", tier=3), _t("Naxos", tier=3)), ("convertible",), "sports")
+IDEA = _m("Idea", "idea", ("idea",), (_g("mk1", "Idea", 2004, 2008, *_mk(1)),), (_FI_ACTIVE, _FI_DYNAMIC, _FI_ELEGANZA), ("mpv",), "mpv")
+SEDICI = _m("Sedici", "sedici", ("sedici",), (_g("mk1", "Sedici", 2006, 2011, *_mk(1)),), (_FI_DYNAMIC, _FI_ELEGANZA, _t("Emotion", tier=3)),
+            ("suv",), "suv")
+ULYSSE = _m("Ulysse", "ulysse", ("ulysse",), (_g("mk2", "Ulysse", 2002, 2010, *_mk(2)),), (_FI_DYNAMIC, _FI_EMOTION, _FI_ELEGANZA), ("mpv",), "mpv")
+
+FIAT = Make("Fiat", "fiat", ("fiat",), (
+    FIAT_500, FIAT_500X, FIAT_500L, PUNTO, PANDA, GRANDE_PANDA, TIPO, BRAVO, STILO, SEICENTO, FIAT_600, DOBLO, DUCATO,
+    SCUDO, FIORINO, TALENTO, FULLBACK, FIAT_124, MULTIPLA, FIAT_COUPE, BARCHETTA, IDEA, SEDICI, ULYSSE,
+))
+
+
+# ---------------------------------------------------------------------------
+# Abarth (its own make from 2008)
+# ---------------------------------------------------------------------------
+
+_T_JET_135 = _e("1.4 T-Jet 135", 1368, "petrol", 135, "t-jet 135", "1.4 t-jet")
+_T_JET_145 = _e("1.4 T-Jet 145", 1368, "petrol", 145, "t-jet 145")
+_T_JET_160 = _e("1.4 T-Jet 160", 1368, "petrol", 160, "t-jet 160")
+_T_JET_165 = _e("1.4 T-Jet 165", 1368, "petrol", 165, "t-jet 165")
+_T_JET_180 = _e("1.4 T-Jet 180", 1368, "petrol", 180, "t-jet 180")
+_T_JET_190 = _e("1.4 T-Jet 190", 1368, "petrol", 190, "t-jet 190")
+
+ABARTH_500 = _m("500", "500", ("500", "500c", "abarth 500"),
+                (_g("mk1", "500 (312)", 2008, 2016, "312", *_mk(1)),),
+                (_p("500", "abarth 500", slug="base", excludes=("esseesse",), engines=(_T_JET_135,)),
+                 _p("Esseesse", "esseesse", "ss", "esse esse", engines=(_T_JET_160,)),
+                 _p("Assetto Corse", "assetto corse", engines=(_T_JET_190,))),
+                ("hatchback", "convertible"), "city", excludes=("595", "695", "500e"))
+ABARTH_595 = _m("595", "595", ("595", "595c"), (_g("mk1", "595", 2012, 2024, *_mk(1), "series 4", fl=2016),),
+                (_p("595", "595 base", slug="base", engines=(_T_JET_145,)),
+                 _p("Turismo", "turismo", engines=(_T_JET_160, _T_JET_165)),
+                 _p("Competizione", "competizione", engines=(_T_JET_160, _T_JET_180)),
+                 _p("Pista", "pista", engines=(_T_JET_160, _T_JET_165)),
+                 _p("Trofeo", "trofeo", engines=(_T_JET_160,)),
+                 _p("Yamaha Factory Racing", "yamaha", "yamaha factory racing", "monster energy yamaha", slug="yamaha", engines=(_T_JET_165,)),
+                 _p("Scorpioneoro", "scorpioneoro", "scorpione oro", engines=(_T_JET_165,)),
+                 _p("Esseesse", "esseesse", "esse esse", engines=(_T_JET_180,)),
+                 _p("50th Anniversario", "50th anniversario", "50th", engines=(_T_JET_160,)),
+                 _p("Custom", "custom", engines=(_T_JET_145,))),
+                ("hatchback", "convertible"), "city")
+ABARTH_695 = _m("695", "695", ("695", "695c"), (_g("mk1", "695", 2009, 2026, *_mk(1)),),
+                (_p("695", "695 base", slug="base", engines=(_T_JET_180,)),
+                 _p("Biposto", "biposto", engines=(_T_JET_190,)),
+                 _p("Tributo Ferrari", "tributo ferrari", "ferrari", engines=(_T_JET_180,)),
+                 _p("Edizione Maserati", "edizione maserati", "maserati", engines=(_T_JET_180,)),
+                 _p("Rivale", "rivale", engines=(_T_JET_180,)),
+                 _p("XSR Yamaha", "xsr", engines=(_T_JET_180,)),
+                 _p("75 Anniversario", "75th anniversario", "75 anniversario", engines=(_T_JET_180,)),
+                 _p("Esseesse", "esseesse", engines=(_T_JET_180,))),
+                ("hatchback", "convertible"), "city")
+ABARTH_500E = _m("500e", "500e", ("500e", "500 e"), (_g("mk1", "500e", 2023, 2026, *_mk(1)),),
+                 (_p("Turismo", "turismo", engines=(_e("42kWh", None, "electric", 155),)),
+                  _p("Scorpionissima", "scorpionissima", engines=(_e("42kWh", None, "electric", 155),))),
+                 ("hatchback", "convertible"), "city")
+ABARTH_600E = _m("600e", "600e", ("600e", "600 e"), (_g("mk1", "600e", 2024, 2026, *_mk(1)),),
+                 (_p("Turismo", "turismo", engines=(_e("54kWh", None, "electric", 240),)),
+                  _p("Scorpionissima", "scorpionissima", engines=(_e("54kWh", None, "electric", 280),))),
+                 ("suv",), "suv")
+ABARTH_124 = _m("124 Spider", "124-spider", ("124 spider", "124", "124 gt", "124 rally"), (_g("mk1", "124 Spider", 2016, 2020, *_mk(1)),),
+                (_p("124 Spider", "124 spider", slug="base", excludes=("124 gt", "rally"), engines=(_e("1.4 MultiAir Turbo", 1368, "petrol", 170, "multiair"),)),
+                 _p("GT", "124 gt", "gt", engines=(_e("1.4 MultiAir Turbo", 1368, "petrol", 170, "multiair"),)),
+                 _p("Turismo", "turismo", engines=(_e("1.4 MultiAir Turbo", 1368, "petrol", 170, "multiair"),))),
+                ("convertible", "coupe"), "sports")
+ABARTH_GRANDE_PUNTO = _m("Grande Punto", "grande-punto", ("grande punto", "punto abarth"),
+                         (_g("mk1", "Grande Punto", 2008, 2010, *_mk(1)),),
+                         (_p("Grande Punto", "abarth grande punto", slug="base", excludes=("esseesse",), engines=(_e("1.4 T-Jet 155", 1368, "petrol", 155),)),
+                          _p("Esseesse", "esseesse", "ss", engines=(_e("1.4 T-Jet 180", 1368, "petrol", 180),))),
+                         ("hatchback",), "supermini")
+ABARTH_PUNTO_EVO = _m("Punto Evo", "punto-evo", ("punto evo", "punto supersport"),
+                      (_g("mk1", "Punto Evo", 2010, 2015, *_mk(1)),),
+                      (_p("Punto Evo", "abarth punto evo", slug="base", engines=(_e("1.4 MultiAir 165", 1368, "petrol", 165, "multiair"),)),
+                       _p("Supersport", "supersport", engines=(_e("1.4 MultiAir 180", 1368, "petrol", 180, "multiair"),))),
+                      ("hatchback",), "supermini")
+
+ABARTH = Make("Abarth", "abarth", ("abarth", "fiat abarth"), (
+    ABARTH_500, ABARTH_595, ABARTH_695, ABARTH_500E, ABARTH_600E, ABARTH_124, ABARTH_GRANDE_PUNTO, ABARTH_PUNTO_EVO,
+))
+
+
+# ---------------------------------------------------------------------------
+# Alfa Romeo
+# ---------------------------------------------------------------------------
+
+_QV = ("quadrifoglio verde", "quadrifoglio", "qv", "cloverleaf", "q verde")
+_A_TURISMO = _t("Turismo", tier=1, excludes=("turismo sport",))
+_A_LUSSO = _t("Lusso", tier=3, excludes=("lusso ti",))
+_A_VELOCE_STD = _t("Veloce", "veloce", tier=4, excludes=("veloce ti",))
+_A_VELOCE_WARM = _t("Veloce", "veloce", tier=4, perf="warm", excludes=("veloce ti",))
+_A_VELOCE_TI = _t("Veloce Ti", "veloce ti", tier=4, perf="warm")
+_A_SPORT = _t("Sport", tier=3, excludes=("turismo sport",))
+_A_TURISMO_SPORT = _t("Turismo Sport", "turismo sport", tier=2)
+_A_PROGRESSION = _t("Progression", tier=1)
+_A_DISTINCTIVE = _t("Distinctive", tier=2)
+_A_COLLEZIONE = _t("Collezione", tier=3)
+_A_SPRINT = _t("Sprint", tier=2)
+_A_SUPER = _t("Super", tier=2)
+_A_SPECIALE = _t("Speciale", tier=3)
+_A_TECNICA = _t("Tecnica", tier=2)
+_A_LUSSO_TI = _t("Lusso Ti", "lusso ti", tier=3)
+_A_TI = _t("Ti", "ti", tier=4)
+_A_ESTREMA = _t("Estrema", tier=4)
+_A_COMPETIZIONE = _t("Competizione", tier=4)
+_A_EXCLUSIVE = _t("Exclusive", tier=3)
+_A_SPORTIVA = _t("Sportiva", tier=4)
+_A_BUSINESS = _t("Business", tier=2)
+_A_EDIZIONE = _t("Edizione", "edizione", "edizione speciale", tier=3)
+_A_BLACK_LINE = _t("Black Line", "black line", "blackline", tier=4)
+_A_SELESPEED = _t("Selespeed", tier=2)
+_A_INTENSA = _t("Intensa", tier=3)
+
+ALFA_145 = _m("145", "145", ("145",), (_g("mk1", "145", 1995, 2001, *_mk(1)),),
+              (_t("1.4", "145 1.4", slug="base", tier=1), _t("1.6 L", "1.6 l", tier=2), _t("1.8 TS", "1.8 ts", tier=3),
+               _p("Cloverleaf", *_QV, slug="cloverleaf", engines=(_e("2.0 TS 16v", 1970, "petrol", 155, "2.0 ts"),))),
+              ("hatchback",), "small-family")
+ALFA_146 = _m("146", "146", ("146",), (_g("mk1", "146", 1995, 2001, *_mk(1)),),
+              (_t("1.6 L", "1.6 l", tier=2), _t("1.8 TS", "1.8 ts", tier=3),
+               _p("ti", "ti", "146 ti", slug="ti", engines=(_e("2.0 TS 16v", 1970, "petrol", 155, "2.0 ts"),))),
+              ("hatchback",), "small-family")
+ALFA_147 = _m("147", "147", ("147",), (_g("mk1", "147", 2001, 2010, "937", *_mk(1), fl=2005, engines=(
+    _e("1.6 T.Spark", 1598, "petrol", 120, "1.6 twin spark", "t.spark 1.6"), _e("2.0 T.Spark", 1970, "petrol", 150, "2.0 twin spark"),
+    _e("1.9 JTD", 1910, "diesel", 115, "1.9 jtd"), _e("1.9 JTDm 150", 1910, "diesel", 150, "jtdm 150"))),),
+    (_A_TURISMO, _A_LUSSO, _A_VELOCE_STD, _A_SPORT, _A_COLLEZIONE, _A_PROGRESSION, _A_DISTINCTIVE, _A_BLACK_LINE,
+     _A_SELESPEED, _t("T.Spark", "t.spark", "twin spark", tier=2),
+     _t("Q2", "q2", tier=3, perf="warm"), _t("Ducati Corse", "ducati corse", "ducati", tier=4, perf="warm"),
+     _p("GTA", "gta", engines=(_e("3.2 V6 GTA", 3179, "petrol", 250, "3.2 v6", "busso"),))),
+    ("hatchback",), "small-family")
+ALFA_156 = _m("156", "156", ("156",), (_g("mk1", "156", 1997, 2005, "932", *_mk(1), fl=2003, engines=(
+    _e("1.8 T.Spark", 1747, "petrol", 144, "1.8 twin spark"), _e("2.0 T.Spark", 1970, "petrol", 155, "2.0 twin spark"),
+    _e("2.5 V6", 2492, "petrol", 190, "2.5 v6"), _e("1.9 JTD", 1910, "diesel", 115, "1.9 jtd"),
+    _e("2.4 JTD", 2387, "diesel", 150, "2.4 jtd"))),),
+    (_A_TURISMO, _A_LUSSO, _A_VELOCE_STD, _A_SPORT, _A_SELESPEED, _t("Crosswagon", "crosswagon", "q4", tier=3),
+     _t("Sportwagon", "sportwagon", tier=2), _t("T.Spark", "t.spark", "twin spark", tier=2),
+     _p("GTA", "gta", engines=(_e("3.2 V6 GTA", 3179, "petrol", 250, "3.2 v6", "busso"),))),
+    ("saloon", "estate"), "family")
+ALFA_159 = _m("159", "159", ("159",), (_g("mk1", "159", 2005, 2011, "939", *_mk(1), fl=2008, engines=(
+    _e("1.8 MPI", 1796, "petrol", 140, "1.8"), _e("1.75 TBi", 1742, "petrol", 200, "tbi"), _e("2.2 JTS", 2198, "petrol", 185, "jts"),
+    _e("3.2 JTS V6", 3195, "petrol", 260, "3.2 v6"), _e("1.9 JTDm", 1910, "diesel", 150, "1.9 jtdm"),
+    _e("2.0 JTDm", 1956, "diesel", 170, "2.0 jtdm"), _e("2.4 JTDm", 2387, "diesel", 210, "2.4 jtdm"))),),
+    (_A_TURISMO, _A_LUSSO, _A_SPORT, _A_TURISMO_SPORT, _A_PROGRESSION, _A_DISTINCTIVE, _A_BLACK_LINE, _A_TI,
+     _t("Elegante", tier=3), _t("Lusso Q4", "q4", tier=3), _t("Sportwagon", "sportwagon", tier=2)),
+    ("saloon", "estate"), "family")
+BRERA = _m("Brera", "brera", ("brera",), (_g("mk1", "Brera", 2006, 2010, "939", *_mk(1)),),
+           (_t("SV", tier=2), _t("Prodrive", "prodrive", tier=4), _t("Italia Independent", "italia independent", tier=4),
+            _p("S", "brera s", engines=(_e("2.2 JTS", 2198, "petrol", 185), _e("3.2 V6", 3195, "petrol", 260)), perf="warm")),
+           ("coupe",), "sports")
+ALFA_SPIDER = _m("Spider", "spider", ("spider",), (_g("916", "Spider (916)", 1995, 2005, "916", fl=2003),
+                                                  _g("939", "Spider (939)", 2006, 2010, "939")),
+                 (_A_LUSSO, _t("Limited Edition", "limited edition", tier=3),
+                  _t("T.Spark", "t.spark", "twin spark", tier=2), _t("V6", "v6", tier=3, perf="warm"), _t("Exclusive", tier=3)),
+                 ("convertible",), "sports")
+ALFA_GT = _m("GT", "gt", ("alfa gt", "gt"), (_g("mk1", "GT", 2004, 2010, "937", *_mk(1)),),
+             (_A_LUSSO, _A_DISTINCTIVE, _A_BLACK_LINE, _A_SELESPEED, _t("Q2", "q2", tier=3, perf="warm"),
+              _t("Cloverleaf", "cloverleaf", "quadrifoglio", tier=4), _t("V6", "3.2 v6", "v6", tier=3, perf="warm")),
+             ("coupe",), "sports")
+MITO = _m("MiTo", "mito", ("mito",), (_g("mk1", "MiTo", 2008, 2018, "955", *_mk(1), fl=2014, engines=(
+    _e("1.4", 1368, "petrol", 78, "1.4"), _e("1.4 TB MultiAir 135", 1368, "petrol", 135, "multiair 135"),
+    _e("0.9 TwinAir", 875, "petrol", 105, "twinair"), _e("1.3 JTDm", 1248, "diesel", 95, "1.3 jtdm"),
+    _e("1.6 JTDm", 1598, "diesel", 120, "1.6 jtdm"))),),
+    (_A_TURISMO, _A_LUSSO, _A_VELOCE_STD, _A_SPRINT, _A_PROGRESSION, _A_DISTINCTIVE, _A_COLLEZIONE, _A_SUPER, _A_SPORTIVA,
+     _t("Junior", tier=1), _t("Scighera", tier=4), _t("Elite", tier=3),
+     _p("Quadrifoglio Verde", *_QV, slug="quadrifoglio-verde", engines=(
+         _e("1.4 TB MultiAir QV", 1368, "petrol", 170, "multiair 170"),))),
+    ("hatchback",), "supermini")
+GIULIETTA = _m("Giulietta", "giulietta", ("giulietta",), (_g("mk1", "Giulietta (940)", 2010, 2020, "940", *_mk(1), fl=2016, engines=(
+    _e("1.4 TB", 1368, "petrol", 120, "1.4 tb"), _e("1.4 TB MultiAir", 1368, "petrol", 170, "multiair"),
+    _e("1.75 TBi 240", 1742, "petrol", 240, "tbi", "1750 tbi"), _e("1.6 JTDm", 1598, "diesel", 120, "1.6 jtdm"),
+    _e("2.0 JTDm", 1956, "diesel", 170, "2.0 jtdm"))),),
+    (_A_TURISMO, _A_LUSSO, _A_VELOCE_STD, _A_PROGRESSION, _A_DISTINCTIVE, _A_COLLEZIONE, _A_EXCLUSIVE, _A_SPORTIVA, _A_SUPER,
+     _A_SPECIALE, _A_BUSINESS, _A_TECNICA, _A_SPRINT, _A_EDIZIONE,
+     _p("Cloverleaf", *_QV, slug="quadrifoglio-verde", engines=(
+         _e("1.75 TBi QV", 1742, "petrol", 235, "tbi 235", years=(2010, 2014)),
+         _e("1.75 TBi QV", 1742, "petrol", 240, "tbi 240", years=(2014, 2016))))),
+    ("hatchback",), "small-family")
+GIULIA = _m("Giulia", "giulia", ("giulia",), (_g("mk1", "Giulia (952)", 2016, 2026, "952", *_mk(1), fl=2022, engines=(
+    _e("2.0 Turbo 200", 1995, "petrol", 200, "2.0t 200"), _e("2.0 Turbo 280", 1995, "petrol", 280, "2.0t 280"),
+    _e("2.2 JTDm 150", 2143, "diesel", 150, "2.2 150"), _e("2.2 JTDm 180", 2143, "diesel", 180, "2.2 180"),
+    _e("2.2 JTDm 210", 2143, "diesel", 210, "2.2 210"))),),
+    (_t("Giulia", "base", slug="base", tier=1), _A_SUPER, _A_TECNICA, _A_SPECIALE, _A_LUSSO_TI, _A_VELOCE_WARM, _A_VELOCE_TI,
+     _A_TI, _A_SPRINT, _A_ESTREMA, _A_COMPETIZIONE, _A_INTENSA,
+     _p("Quadrifoglio", *_QV, perf="super", excludes=("gta", "gtam"), engines=(
+         _e("2.9 V6 BiTurbo", 2891, "petrol", 510, "2.9 v6", years=(2016, 2022)),
+         _e("2.9 V6 BiTurbo", 2891, "petrol", 520, "2.9 v6", years=(2023, 2026)))),
+     _p("GTA / GTAm", "gtam", "gta", slug="gta", perf="super", engines=(_e("2.9 V6 BiTurbo GTA", 2891, "petrol", 540, "2.9 v6"),))),
+    ("saloon",), "exec")
+STELVIO = _m("Stelvio", "stelvio", ("stelvio",), (_g("mk1", "Stelvio (949)", 2017, 2026, "949", *_mk(1), fl=2022, engines=(
+    _e("2.0 Turbo 280", 1995, "petrol", 280, "2.0t"), _e("2.2 JTDm 190", 2143, "diesel", 190, "2.2 190"),
+    _e("2.2 JTDm 210", 2143, "diesel", 210, "2.2 210"))),),
+    (_A_SUPER, _A_SPECIALE, _A_LUSSO_TI, _A_VELOCE_WARM, _A_VELOCE_TI, _A_TI, _A_SPRINT, _A_ESTREMA, _A_COMPETIZIONE,
+     _A_INTENSA, _t("Tributo Italiano", "tributo italiano", tier=4), _t("Milano", tier=2),
+     _p("Quadrifoglio", *_QV, perf="super", engines=(
+         _e("2.9 V6 BiTurbo", 2891, "petrol", 510, "2.9 v6", years=(2017, 2022)),
+         _e("2.9 V6 BiTurbo", 2891, "petrol", 520, "2.9 v6", years=(2023, 2026))))),
+    ("suv",), "suv")
+ALFA_4C = _m("4C", "4c", ("4c",), (_g("mk1", "4C", 2013, 2020, *_mk(1), engines=(_e("1.75 TBi 240", 1742, "petrol", 240, "tbi"),)),),
+             (_t("Coupe", "4c coupe", tier=2), _t("Spider", "spider", "4c spider", tier=3), _t("Launch Edition", "launch edition", tier=3),
+              _t("Competizione", tier=4), _t("Italia", tier=4)),
+             ("coupe", "convertible"), "sports")
+TONALE = _m("Tonale", "tonale", ("tonale",), (_g("mk1", "Tonale", 2022, 2026, *_mk(1), engines=(
+    _e("1.5 Hybrid 130", 1469, "hybrid", 130, "hybrid 130"), _e("1.5 Hybrid 160", 1469, "hybrid", 160, "hybrid 160"),
+    _e("1.3 PHEV Q4", 1332, "plugin-hybrid", 280, "phev", "q4"))),),
+    (_A_SPRINT, _A_TI, _A_VELOCE_STD, _A_SPECIALE, _A_EDIZIONE, _t("Lusso", tier=3)), ("suv",), "suv")
+JUNIOR = _m("Junior", "junior", ("junior",), (_g("mk1", "Junior", 2024, 2026, *_mk(1)),),
+            (_t("Speciale", tier=3), _t("Ibrida", tier=2), _t("Elettrica", tier=2),
+             _p("Veloce", "veloce", engines=(_e("Veloce Electric", None, "electric", 280),))),
+            ("suv",), "suv")
+ALFA_166 = _m("166", "166", ("166",), (_g("mk1", "166", 1998, 2008, *_mk(1), fl=2003),),
+              (_A_LUSSO, _A_SPORT, _A_TURISMO, _t("Super", tier=3)), ("saloon",), "exec")
+ALFA_GTV = _m("GTV", "gtv", ("gtv",), (_g("916", "GTV (916)", 1995, 2005, "916", fl=2003),),
+              (_A_LUSSO, _t("T.Spark", "t.spark", "twin spark", tier=2), _t("Cup", tier=4),
+               _p("V6", "v6", "v6 24v", "3.0 v6", "3.2 v6", perf="warm", engines=(
+                   _e("3.0 V6 24v", 2959, "petrol", 220, "3.0 v6"), _e("3.2 V6 24v", 3179, "petrol", 240, "3.2 v6")))),
+              ("coupe",), "sports")
+
+ALFA_ROMEO = Make("Alfa Romeo", "alfa-romeo", ("alfa romeo", "alfa-romeo", "alfa", "alfaromeo"), (
+    ALFA_145, ALFA_146, ALFA_147, ALFA_156, ALFA_159, BRERA, ALFA_SPIDER, ALFA_GT, MITO, GIULIETTA, GIULIA, STELVIO,
+    ALFA_4C, TONALE, JUNIOR, ALFA_166, ALFA_GTV,
+))
+
+
+# ---------------------------------------------------------------------------
+# Jeep
+# ---------------------------------------------------------------------------
+
+_J_SPORT = _t("Sport", tier=1, excludes=("sport+", "sport plus"))
+_J_SPORT_PLUS = _t("Sport+", "sport+", "sport plus", slug="sport-plus", tier=2)
+_J_LONGITUDE = _t("Longitude", "longitude", "longitude+", "longitude plus", tier=2)
+_J_LIMITED = _t("Limited", tier=3)
+_J_OVERLAND = _t("Overland", tier=3)
+_J_SUMMIT = _t("Summit", tier=3)
+_J_TRAILHAWK = _t("Trailhawk", tier=4)
+_J_NIGHT_EAGLE = _t("Night Eagle", "night eagle", tier=4)
+_J_LAREDO = _t("Laredo", tier=2)
+_J_ALTITUDE = _t("Altitude", tier=3, excludes=("high altitude",))
+_J_HIGH_ALTITUDE = _t("High Altitude", "high altitude", tier=3)
+_J_UPLAND = _t("Upland", tier=3)
+_J_S = _t("S", "s model", "jeep s", tier=3)
+_J_80TH = _t("80th Anniversary", "80th anniversary", "80th", tier=3)
+_J_75TH = _t("75th Anniversary", "75th anniversary", "75th", tier=3)
+
+WRANGLER = _m("Wrangler", "wrangler", ("wrangler",),
+              (_g("tj", "TJ", 1997, 2006, "tj"), _g("jk", "JK", 2007, 2018, "jk"), _g("jl", "JL", 2018, 2026, "jl")),
+              (_J_SPORT, _J_OVERLAND, _J_80TH, _J_75TH, _t("Sahara", tier=3), _t("Rubicon", tier=4), _t("Moab", tier=4),
+               _t("Night Eagle", "night eagle", tier=4), _t("Black Edition", tier=3), _t("Golden Eagle", "golden eagle", tier=3),
+               _t("Islander", tier=3), _t("Mountain", tier=3), _t("Polar", tier=3), _t("Renegade", "wrangler renegade", tier=3)),
+              ("suv",), "suv")
+CHEROKEE = _m("Cherokee", "cherokee", ("cherokee",),
+              (_g("xj", "XJ", 1993, 2001, "xj"), _g("kj", "KJ", 2001, 2008, "kj"), _g("kk", "KK", 2008, 2013, "kk"),
+               _g("kl", "KL", 2014, 2019, "kl", fl=2018)),
+              (_J_SPORT, _J_LAREDO, _J_LIMITED, _J_OVERLAND, _J_TRAILHAWK, _J_LONGITUDE, _J_NIGHT_EAGLE, _t("Orvis", tier=3),
+               _t("Extreme Sport", "extreme sport", tier=2), _t("Renegade", "cherokee renegade", tier=3),
+               _t("Jamboree", tier=2), _t("Country", tier=2)),
+              ("suv",), "suv", excludes=("grand cherokee",))
+GRAND_CHEROKEE = _m("Grand Cherokee", "grand-cherokee", ("grand cherokee",),
+                    (_g("zj", "ZJ", 1993, 1998, "zj"), _g("wj", "WJ", 1999, 2004, "wj"), _g("wk", "WK", 2005, 2010, "wk", "wh"),
+                     _g("wk2", "WK2", 2011, 2021, "wk2", fl=2014), _g("wl", "WL", 2022, 2026, "wl")),
+                    (_J_LAREDO, _J_LIMITED, _J_OVERLAND, _J_SUMMIT, _J_TRAILHAWK, _J_NIGHT_EAGLE, _J_S, _J_75TH, _J_80TH,
+                     _t("Orvis", tier=3), _t("Limited Plus", "limited plus", tier=3), _t("Summit Reserve", "summit reserve", tier=3),
+                     _p("SRT8", "srt8", "srt-8", "srt 8", gens=("wk", "wk2"), excludes=("trackhawk",), engines=(
+                         _e("6.1 HEMI V8", 6059, "petrol", 425, "6.1 hemi", years=(2006, 2010)),
+                         _e("6.4 HEMI V8", 6417, "petrol", 468, "6.4 hemi", years=(2012, 2013)))),
+                     _p("SRT", "srt", gens=("wk2",), excludes=("srt8", "srt-8", "trackhawk"), engines=(
+                         _e("6.4 HEMI V8", 6417, "petrol", 468, "6.4 hemi"),)),
+                     _p("Trackhawk", "trackhawk", gens=("wk2",), perf="super", engines=(
+                         _e("6.2 HEMI V8 Supercharged", 6166, "petrol", 710, "hellcat"),))),
+                    ("suv",), "suv")
+COMPASS = _m("Compass", "compass", ("compass",),
+             (_g("mk1", "Compass MK49", 2007, 2016, "mk49", *_mk(1), fl=2011), _g("mk2", "Compass MP", 2017, 2026, "mp", *_mk(2), fl=2021)),
+             (_J_SPORT, _J_LONGITUDE, _J_LIMITED, _J_TRAILHAWK, _J_NIGHT_EAGLE, _J_S, _J_80TH, _J_UPLAND, _J_ALTITUDE,
+              _J_HIGH_ALTITUDE, _t("Opening Edition", "opening edition", tier=3)), ("suv",), "suv")
+RENEGADE = _m("Renegade", "renegade", ("renegade",), (_g("mk1", "Renegade", 2015, 2026, *_mk(1), fl=2019),),
+              (_J_SPORT, _J_LONGITUDE, _J_LIMITED, _J_TRAILHAWK, _J_NIGHT_EAGLE, _J_S, _J_80TH, _J_UPLAND, _J_ALTITUDE,
+               _t("Dawn of Justice", "dawn of justice", tier=3), _t("Opening Edition", "opening edition", tier=3)),
+              ("suv",), "suv")
+PATRIOT = _m("Patriot", "patriot", ("patriot",), (_g("mk1", "Patriot", 2007, 2010, *_mk(1)),),
+             (_J_SPORT, _J_LIMITED), ("suv",), "suv")
+COMMANDER = _m("Commander", "commander", ("commander",), (_g("xk", "XK", 2006, 2010, "xk"),),
+               (_J_LIMITED, _J_OVERLAND), ("suv",), "suv")
+AVENGER = _m("Avenger", "avenger", ("avenger",), (_g("mk1", "Avenger", 2023, 2026, *_mk(1)),),
+             (_t("Longitude", tier=2), _t("Altitude", tier=3), _t("Summit", tier=3), _t("Upland", tier=3),
+              _t("1st Edition", "1st edition", "first edition", tier=3)), ("suv",), "suv")
+GLADIATOR = _m("Gladiator", "gladiator", ("gladiator",), (_g("jt", "JT", 2020, 2026, "jt"),),
+               (_t("Overland", tier=3), _t("Rubicon", tier=4), _t("Launch Edition", "launch edition", tier=3)), ("pickup",), "van")
+
+JEEP = Make("Jeep", "jeep", ("jeep",), (WRANGLER, CHEROKEE, GRAND_CHEROKEE, COMPASS, RENEGADE, PATRIOT, COMMANDER, AVENGER, GLADIATOR))
+
+
+# ---------------------------------------------------------------------------
+# Volvo
+# ---------------------------------------------------------------------------
+
+_R_DESIGN = ("r-design", "r design", "rdesign", "r-desing", "r desing")
+_R_DESIGN_ALL = _R_DESIGN + ("r-design nav", "r design nav", "r-design lux", "r design lux", "r-design pro",
+                             "r design pro", "r-design edition", "r design edition")
+_POLESTAR_ENG = ("polestar engineered", "polestar-engineered")
+
+_VO_S = _t("S", "volvo s", tier=1)
+_VO_ES = _t("ES", tier=2)
+_VO_SE = _t("SE", "se", "se nav", tier=2, excludes=("se lux", "se sport"))
+_VO_SE_LUX = _t("SE Lux", "se lux", "se lux nav", "se premium", tier=3)
+_VO_SE_SPORT = _t("SE Sport", "se sport", tier=3)
+_VO_SPORT = _t("Sport", tier=3, excludes=("se sport",))
+_VO_LUX = _t("Lux", "lux", "lux nav", tier=3, excludes=("se lux", "r-design lux", "r design lux"))
+_VO_SUMMUM = _t("Summum", tier=3)
+_VO_EXECUTIVE = _t("Executive", tier=3)
+_VO_MOMENTUM = _t("Momentum", "momentum", "momentum pro", "momentum plus", tier=2)
+_VO_INSCRIPTION = _t("Inscription", "inscription", "inscription pro", "inscription plus", tier=3)
+_VO_R_DESIGN = _t("R-Design", *_R_DESIGN_ALL, tier=4)
+_VO_CC = _t("Cross Country", "cross country", "crosscountry", "cc", tier=3)
+_VO_KINETIC = _t("Kinetic", tier=2)
+_VO_BUSINESS = _t("Business Edition", "business edition", "business", tier=2)
+_VO_EDITION = _t("Edition", "edition", "ocean race", "nordic", "nordic+", tier=3)
+_VO_CORE = _t("Core", tier=2)
+_VO_PLUS = _t("Plus", "plus", tier=3, excludes=("momentum plus", "inscription plus", "nordic+"))
+_VO_ULTIMATE = _t("Ultimate", tier=3)
+_VO_ULTRA = _t("Ultra", tier=3)
+_VO_POLESTAR_ENG = _p("Polestar Engineered", *_POLESTAR_ENG, engines=(
+    _e("T8 Twin Engine Polestar Engineered", 1969, "plugin-hybrid", 405, "t8"),
+    _e("T8 Recharge Polestar Engineered", 1969, "plugin-hybrid", 455, "t8 455")))
+_VO_STD_TRIMS = (_VO_S, _VO_ES, _VO_SE, _VO_SE_LUX, _VO_SE_SPORT, _VO_SPORT, _VO_LUX, _VO_SUMMUM, _VO_EXECUTIVE,
+                 _VO_MOMENTUM, _VO_INSCRIPTION, _VO_R_DESIGN, _VO_BUSINESS, _VO_EDITION, _VO_CORE, _VO_PLUS,
+                 _VO_ULTIMATE, _VO_KINETIC)
+
+_VO_T5_25 = _e("T5 2.5", 2521, "petrol", 230, "t5", "2.5t", "b5254t")
+_VO_T5_20 = _e("T5 2.0 Drive-E", 1969, "petrol", 250, "t5 drive-e")
+_VO_D5_24 = _e("D5 2.4", 2400, "diesel", 205, "d5", "2.4d")
+_VO_D4_20 = _e("D4 2.0", 1969, "diesel", 190, "d4", "drive-e d4")
+_VO_D3_20 = _e("D3 2.0", 1969, "diesel", 150, "d3")
+_VO_D2_16 = _e("D2 1.6", 1560, "diesel", 115, "d2", "1.6d", "drive")
+_VO_D2_20 = _e("D2 2.0", 1969, "diesel", 120, "d2 2.0")
+_VO_T3 = _e("T3", 1498, "petrol", 152, "t3")
+_VO_T4 = _e("T4", 1969, "petrol", 190, "t4")
+_VO_T6 = _e("T6 3.0", 2953, "petrol", 304, "t6")
+_VO_T8 = _e("T8 Twin Engine", 1969, "plugin-hybrid", 390, "t8", "twin engine", "recharge t8")
+_VO_B4 = _e("B4 mild hybrid", 1969, "hybrid", 197, "b4")
+_VO_B5 = _e("B5 mild hybrid", 1969, "hybrid", 250, "b5")
+
+_VO_POLESTAR = _p("Polestar", "polestar", "polestar edition", excludes=_POLESTAR_ENG + ("polestar optimisation",
+                                                                                        "polestar optimised", "polestar performance"),
+                  engines=(_e("3.0 T6 Polestar", 2953, "petrol", 350, "t6 polestar", years=(2014, 2016)),
+                           _e("2.0 T6 Polestar", 1969, "petrol", 367, "t6 polestar", years=(2016, 2018))))
+_VO_R = _p("R", "v70r", "v70 r", "s60r", "s60 r", "volvo r", "re:\\b(?:v70|s60)\\s?r\\b", excludes=_R_DESIGN_ALL,
+           engines=(_e("2.5 T5 R", 2521, "petrol", 300, "2.5t", "b5254t4"),))
+
+V40 = _m("V40", "v40", ("v40",),
+         (_g("mk1", "V40 (estate)", 1995, 2004, *_mk(1), fl=2000),
+          _g("mk2", "V40 (hatch)", 2012, 2019, *_mk(2), fl=2016, engines=(
+              _VO_D2_16, _VO_D2_20, _VO_D3_20, _VO_D4_20, _VO_T3, _VO_T4, _VO_T5_20, _e("T5 2.5 R-Design", 2521, "petrol", 254, "t5")))),
+         _VO_STD_TRIMS + (_VO_CC,), ("estate", "hatchback"), "small-family")
+V50 = _m("V50", "v50", ("v50",), (_g("mk1", "V50", 2004, 2012, *_mk(1), fl=2008, engines=(
+    _e("1.6D DRIVe", 1560, "diesel", 109, "1.6d", "drive"), _e("2.0D", 1998, "diesel", 136, "2.0d"), _e("D5", 2400, "diesel", 180, "d5"),
+    _e("1.8", 1798, "petrol", 125, "1.8"), _e("T5", 2521, "petrol", 230, "t5"))),),
+    _VO_STD_TRIMS, ("estate",), "small-family")
+S40 = _m("S40", "s40", ("s40",), (_g("mk1", "S40 Mk1", 1995, 2004, *_mk(1), fl=2000), _g("mk2", "S40 Mk2", 2004, 2012, *_mk(2), fl=2008)),
+         _VO_STD_TRIMS + (_p("T4", "t4", "s40 t4", gens=("mk1",), perf="warm", engines=(_e("1.9 T4", 1855, "petrol", 200, "1.9t"),)),),
+         ("saloon",), "small-family")
+V60 = _m("V60", "v60", ("v60",),
+         (_g("mk1", "V60 Mk1", 2010, 2018, *_mk(1), fl=2013, engines=(_VO_D2_16, _VO_D3_20, _VO_D4_20, _VO_D5_24, _VO_T5_20, _VO_T6,
+                                                                       _e("D6 Plug-in Hybrid", 2400, "plugin-hybrid", 285, "d6"))),
+          _g("mk2", "V60 Mk2", 2018, 2026, *_mk(2), engines=(_VO_D3_20, _VO_D4_20, _VO_T5_20, _VO_B4, _VO_B5, _VO_T8))),
+         _VO_STD_TRIMS + (_VO_CC, _VO_POLESTAR, _VO_POLESTAR_ENG), ("estate",), "family")
+S60 = _m("S60", "s60", ("s60",),
+         (_g("mk1", "S60 Mk1", 2000, 2009, *_mk(1), fl=2004), _g("mk2", "S60 Mk2", 2010, 2018, *_mk(2), fl=2013),
+          _g("mk3", "S60 Mk3", 2019, 2026, *_mk(3), engines=(_VO_B4, _VO_B5, _VO_T8))),
+         _VO_STD_TRIMS + (_VO_CC, _VO_POLESTAR, _VO_POLESTAR_ENG, _VO_R), ("saloon",), "family")
+V70 = _m("V70", "v70", ("v70",),
+         (_g("mk1", "V70 Mk1", 1996, 2000, *_mk(1)), _g("mk2", "V70 Mk2", 2000, 2007, *_mk(2), fl=2004),
+          _g("mk3", "V70 Mk3", 2007, 2016, *_mk(3), fl=2013)),
+         _VO_STD_TRIMS + (_VO_R, _t("XC", "v70 xc", tier=3), _t("T5", "t5", tier=3, perf="warm")), ("estate",), "family")
+V90 = _m("V90", "v90", ("v90",), (_g("mk1", "V90 (1997)", 1997, 1998, *_mk(1)), _g("mk2", "V90", 2016, 2026, *_mk(2), fl=2020, engines=(
+    _VO_D4_20, _e("D5 PowerPulse", 1969, "diesel", 235, "d5"), _VO_B4, _VO_B5, _VO_T8))),
+    _VO_STD_TRIMS + (_VO_CC,), ("estate",), "exec")
+S80 = _m("S80", "s80", ("s80",), (_g("mk1", "S80 Mk1", 1998, 2006, *_mk(1), fl=2003), _g("mk2", "S80 Mk2", 2006, 2016, *_mk(2), fl=2010)),
+         _VO_STD_TRIMS + (_t("V8", "v8", "4.4 v8", tier=3, perf="warm"),), ("saloon",), "exec")
+S90 = _m("S90", "s90", ("s90",), (_g("mk1", "S90", 2016, 2026, *_mk(1), fl=2020),), _VO_STD_TRIMS, ("saloon",), "exec")
+S70 = _m("S70", "s70", ("s70",), (_g("mk1", "S70", 1997, 2000, *_mk(1)),),
+         _VO_STD_TRIMS + (_p("T5", "t5", "s70 t5", perf="warm", engines=(_e("2.3 T5", 2319, "petrol", 240, "t5"),)),), ("saloon",), "family")
+VOLVO_850 = _m("850", "850", ("850",), (_g("mk1", "850", 1992, 1997, *_mk(1)),),
+               (_VO_S, _VO_SE, _t("GLT", tier=2), _t("CD", tier=3),
+                _p("T5", "t5", "850 t5", perf="warm", excludes=("t5-r", "t5r", "t-5r"), engines=(_e("2.3 T5", 2319, "petrol", 225, "t5"),)),
+                _p("T5-R", "t5-r", "t5r", "t-5r", "850r", "850 r", slug="t5-r", engines=(
+                    _e("2.3 T5-R", 2319, "petrol", 240, "t5-r", years=(1995, 1995)), _e("2.3 850 R", 2319, "petrol", 250, "850r", years=(1996, 1997))))),
+               ("saloon", "estate"), "family")
+XC40 = _m("XC40", "xc40", ("xc40", "ex40", "c40", "ec40"),
+          (_g("mk1", "XC40", 2018, 2026, *_mk(1), fl=2022, engines=(
+              _VO_T3, _VO_T4, _VO_T5_20, _VO_D3_20, _VO_D4_20, _VO_B4, _e("T5 Recharge", 1477, "plugin-hybrid", 262, "t5 recharge"),
+              _e("P8 Recharge", None, "electric", 408, "p8", "recharge pure electric"), _e("P6 Recharge", None, "electric", 231, "p6"))),),
+          _VO_STD_TRIMS + (_t("First Edition", "first edition", tier=3),), ("suv",), "suv")
+XC60 = _m("XC60", "xc60", ("xc60",),
+          (_g("mk1", "XC60 Mk1", 2008, 2017, *_mk(1), fl=2013, engines=(_VO_D3_20, _VO_D4_20, _VO_D5_24, _VO_T5_20, _VO_T6)),
+           _g("mk2", "XC60 Mk2", 2017, 2026, *_mk(2), fl=2021, engines=(_VO_D4_20, _e("D5 PowerPulse", 1969, "diesel", 235, "d5"),
+                                                                          _VO_B4, _VO_B5, _VO_T8))),
+          _VO_STD_TRIMS + (_VO_POLESTAR_ENG, _t("Polestar", "polestar", tier=4, excludes=_POLESTAR_ENG)),
+          ("suv",), "suv")
+XC70 = _m("XC70", "xc70", ("xc70", "v70 xc"),
+          (_g("mk1", "XC70 Mk1", 2000, 2007, *_mk(1), fl=2004), _g("mk2", "XC70 Mk2", 2007, 2016, *_mk(2), fl=2013)),
+          _VO_STD_TRIMS, ("estate", "suv"), "suv")
+XC90 = _m("XC90", "xc90", ("xc90",),
+          (_g("mk1", "XC90 Mk1", 2002, 2014, *_mk(1), fl=2006, engines=(_VO_D5_24, _e("2.9 T6", 2922, "petrol", 272, "t6"),
+                                                                         _e("4.4 V8", 4414, "petrol", 315, "v8"))),
+           _g("mk2", "XC90 Mk2", 2015, 2026, *_mk(2), fl=2019, engines=(_e("D5 PowerPulse", 1969, "diesel", 235, "d5"),
+                                                                         _VO_B5, _VO_T8, _e("T6", 1969, "petrol", 320, "t6")))),
+          _VO_STD_TRIMS + (_t("Excellence", tier=3),), ("suv",), "suv")
+C30 = _m("C30", "c30", ("c30",), (_g("mk1", "C30", 2007, 2013, *_mk(1), fl=2010, engines=(
+    _e("1.6", 1596, "petrol", 100, "1.6"), _e("1.6D DRIVe", 1560, "diesel", 109, "1.6d", "drive"), _e("D2", 1560, "diesel", 115, "d2"),
+    _e("2.0D / D3", 1998, "diesel", 136, "2.0d", "d3"), _e("D4/D5", 2400, "diesel", 180, "d5", "d4"), _e("T5", 2521, "petrol", 230, "t5"))),),
+    _VO_STD_TRIMS + (_t("Electric", "c30 electric", tier=3),
+                     _p("Polestar", "polestar", engines=(_e("2.5 T5 Polestar", 2521, "petrol", 250, "t5"),))),
+    ("hatchback",), "small-family")
+C70 = _m("C70", "c70", ("c70",), (_g("mk1", "C70 Mk1", 1997, 2005, *_mk(1)), _g("mk2", "C70 Mk2", 2006, 2013, *_mk(2), fl=2010)),
+         _VO_STD_TRIMS + (_t("T5", "t5", tier=3, perf="warm"),), ("convertible", "coupe"), "family")
+EX30 = _m("EX30", "ex30", ("ex30",), (_g("mk1", "EX30", 2024, 2026, *_mk(1), engines=(
+    _e("Single Motor", None, "electric", 272, "single motor"), _e("Twin Motor Performance", None, "electric", 428, "twin motor"))),),
+    (_VO_CORE, _VO_PLUS, _VO_ULTRA, _t("Cross Country", "cross country", tier=3)), ("suv",), "suv")
+EX90 = _m("EX90", "ex90", ("ex90",), (_g("mk1", "EX90", 2024, 2026, *_mk(1)),), (_VO_PLUS, _VO_ULTRA), ("suv",), "suv")
+
+VOLVO = Make("Volvo", "volvo", ("volvo",), (
+    V40, V50, S40, V60, S60, V70, V90, S80, S90, S70, VOLVO_850, XC40, XC60, XC70, XC90, C30, C70, EX30, EX90,
+))
+
+
+MAKES = [FORD, VAUXHALL, PEUGEOT, CITROEN, DS, RENAULT, DACIA, FIAT, ABARTH, ALFA_ROMEO, JEEP, VOLVO]

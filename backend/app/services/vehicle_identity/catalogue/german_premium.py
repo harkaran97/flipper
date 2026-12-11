@@ -1,0 +1,984 @@
+"""
+german_premium.py
+
+UK vehicle catalogue data for the German premium makes outside the VW group: BMW,
+Alpina (its own make), Mini, Mercedes-Benz (cars, AMG, EQ and vans) and Smart.
+
+Pure data built with small helpers (see ../schema.py for the shapes and naming rules):
+- BMW and Mercedes model codes ("320d", "xDrive30d", "C220 CDI", "E350d") are ENGINES of
+  their model, listed per generation (chassis code), so "320d M Sport" decodes as a
+  3 Series with the 320d engine and the M Sport trim.
+- BMW M cars (M3, M4, M5, X5 M…), M Performance cars (M135i, M340i, X3 M40d…) and
+  Mercedes-AMG cars (A45, C43, C63…) are perf_badge trims of their model; special
+  editions (M3 CS/CSL/GTS/Competition, C63 Black Series, A45 S, C63 S) are their own
+  perf trims so they never mix with the base performance car.
+- Badge-borrowing appearance trims (M Sport, AMG Line, AMG Sport, Brabus Line, JCW
+  styling packs) are std trims and are listed so they win over the badge they contain.
+- Mini: Cooper S is "hot", John Cooper Works and GP are "super" (relative to Mini);
+  Cooper SD (diesel) and Cooper SE (electric) are std trims.
+Engine aliases that two engines of one generation would share (a bare "c220" for both a
+petrol and a diesel) are dropped by _gen() so engine phrases stay unambiguous.
+"""
+import re
+
+from app.services.vehicle_identity.schema import Engine, Generation, Make, Model, Trim
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+def _uniq(items) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(i for i in items if i))
+
+
+def _codes(*codes: str) -> tuple[str, ...]:
+    """Chassis codes → aliases: 'e90' and 'e 90'; 'e36/7' kept as written."""
+    out = []
+    for c in codes:
+        c = c.lower()
+        out.append(c)
+        m = re.fullmatch(r"([a-z]+)(\d+[a-z]?)", c)
+        if m:
+            out.append(f"{m.group(1)} {m.group(2)}")
+    return _uniq(out)
+
+
+def _dedupe_engines(engines) -> tuple[Engine, ...]:
+    """Drop aliases shared by two different engines of one generation."""
+    engines = tuple(engines)
+    count: dict[str, int] = {}
+    for e in engines:
+        for a in set(e.aliases):
+            count[a] = count.get(a, 0) + 1
+    out = []
+    for e in engines:
+        keep = tuple(a for a in e.aliases if count[a] == 1)
+        out.append(e if keep == e.aliases else Engine(e.label, e.cc, e.fuel, e.power_ps, keep, e.years))
+    return tuple(out)
+
+
+def _gen(slug, name, years, codes=(), extra=(), facelift=None, engines=()) -> Generation:
+    return Generation(slug, name, years, aliases=_uniq(_codes(*codes) + tuple(extra)),
+                      facelift_year=facelift, engines=_dedupe_engines(engines))
+
+
+def _e(label, cc, fuel, ps, years=None, aliases=()) -> Engine:
+    return Engine(label, cc, fuel, ps, aliases=_uniq(aliases), years=years)
+
+
+def _ev(label, ps, years=None, aliases=()) -> Engine:
+    return Engine(label, None, "electric", ps, aliases=_uniq((label.lower(),) + tuple(aliases)), years=years)
+
+
+_BMW_FUEL = {"d": "diesel", "td": "diesel", "tds": "diesel", "sd": "diesel", "cd": "diesel",
+             "i": "petrol", "is": "petrol", "ti": "petrol", "ci": "petrol", "si": "petrol",
+             "csi": "petrol", "e": "plugin-hybrid", "xe": "plugin-hybrid"}
+
+
+def _b(code, cc, ps, years=None, extra=(), ci=False, lwb=False) -> Engine:
+    """BMW numeric model code engine: '320d' → aliases '320d', '320 d', '320xd', '320dx'…"""
+    num, suf = re.fullmatch(r"(\d{3})([a-z]+)", code).groups()
+    al = [code, f"{num} {suf}"]
+    if suf in ("d", "i"):
+        al += [f"{num}x{suf}", f"{num}{suf}x", f"{num}{suf} xdrive", f"{num}{suf} sdrive"]
+    if ci and suf in ("d", "i"):
+        al += [f"{num}c{suf}", f"{num} c{suf}"]
+    if lwb and suf in ("d", "i", "e"):
+        al += [f"{num}l{suf}", f"{num} l{suf}"]
+    return Engine(code, cc, _BMW_FUEL[suf], ps, aliases=_uniq(al + list(extra)), years=years)
+
+
+def _bx(code, cc, ps, years=None, drives="x", extra=()) -> Engine:
+    """BMW sDrive / xDrive engine: '30d' → 'xDrive30d' with 'xdrive30d', 'xdrive 30d', '30d'."""
+    suf = re.fullmatch(r"(\d{2})([a-z]+)", code).group(2)
+    al = []
+    for d in drives:
+        al += [f"{d}drive{code}", f"{d}drive {code}", f"{d} drive {code}"]
+    al.append(code)
+    return Engine(f"{drives[0]}Drive{code}", cc, _BMW_FUEL[suf], ps, aliases=_uniq(al + list(extra)), years=years)
+
+
+_MB_FUEL = {"": "petrol", "kompressor": "petrol", "cgi": "petrol", "turbo": "petrol",
+            "d": "diesel", "cdi": "diesel", "bluetec": "diesel", "td": "diesel", "diesel": "diesel",
+            "e": "plugin-hybrid", "de": "plugin-hybrid", "h": "hybrid"}
+_MB_ALT = {"kompressor": ("k", "kompresser", "komp"), "bluetec": ("cdi",)}
+
+
+def _mb(code, cc, ps, years=None, alt=(), extra=()) -> Engine:
+    """Mercedes model code engine: 'C220 CDI' → 'c220 cdi', 'c 220 cdi', 'c220cdi', 'c220'…"""
+    p, num, suf = re.fullmatch(r"([A-Z]+)\s?(\d{2,3})\s?([A-Za-z]*)", code).groups()
+    p, suf = p.lower(), suf.lower()
+    bases = [f"{p}{num}", f"{p} {num}"]
+    al = []
+    for s in (suf,) + tuple(_MB_ALT.get(suf, ())) + tuple(alt):
+        if s:
+            for b in bases:
+                al += [f"{b}{s}", f"{b} {s}"]
+    al += bases
+    return Engine(code, cc, _MB_FUEL[suf], ps, aliases=_uniq(al + list(extra)), years=years)
+
+
+def _van(prefix, code, cc, ps, years=None, fuel="diesel", suffix="cdi") -> Engine:
+    """Mercedes van engine: '313' → '313 CDI' with '313 cdi', '313cdi', 'sprinter 313'."""
+    al = [f"{code} {suffix}", f"{code}{suffix}", f"{prefix} {code}", f"{code} d", f"{code}d"]
+    if suffix == "cdi":
+        al += [f"{code} bluetec", f"{code} bluetec"]
+    return Engine(f"{code} {suffix.upper()}", cc, fuel, ps, aliases=_uniq(al), years=years)
+
+
+def _std(name, slug, aliases=(), tier=2, performance="std", generations=(), excludes=(), years=None) -> Trim:
+    return Trim(name, slug, _uniq(aliases), tier=tier, performance=performance, years=years,
+                generations=tuple(generations), excludes=_uniq(excludes))
+
+
+def _perf(name, slug, aliases, performance, engines, generations=(), excludes=(), years=None) -> Trim:
+    return Trim(name, slug, _uniq(aliases), tier=5, performance=performance, perf_badge=True,
+                years=years, generations=tuple(generations), engines=tuple(engines),
+                excludes=_uniq(excludes))
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# BMW
+# ═════════════════════════════════════════════════════════════════════════════
+
+_M_SPORT_WORDS = ("m sport", "msport", "m-sport", "m sports")
+
+_BMW_STD_TRIMS = (
+    _std("ES", "es", ("es",), tier=1),
+    _std("SE", "se", ("se", "se business", "se edition"), tier=2),
+    _std("Efficient Dynamics", "efficient-dynamics",
+         ("efficient dynamics", "efficientdynamics", "efficient dynamics plus", "ed plus", "ed edition",
+          "320d ed", "320 d ed", "116d ed", "116 d ed", "520d ed", "520 d ed"), tier=2),
+    _std("Sport", "sport", ("sport", "sport edition"), tier=2,
+         excludes=_M_SPORT_WORDS + ("sport line", "sport plus", "amg sport")),
+    _std("Sport Line", "sport-line", ("sport line", "sportline"), tier=2),
+    _std("Sport Plus", "sport-plus", ("sport plus", "sport plus edition"), tier=3),
+    _std("Urban", "urban", ("urban", "urban line"), tier=2),
+    _std("Lifestyle", "lifestyle", ("lifestyle",), tier=2),
+    _std("Modern", "modern", ("modern", "modern line"), tier=3),
+    _std("Luxury", "luxury", ("luxury", "luxury line"), tier=3),
+    _std("Exclusive", "exclusive", ("exclusive",), tier=3),
+    _std("Executive", "executive", ("executive",), tier=3),
+    _std("M Sport", "m-sport", _M_SPORT_WORDS + ("m sport edition",), tier=4,
+         excludes=("m sport plus", "m sport pro", "shadow edition", "m sport x")),
+    _std("M Sport Plus", "m-sport-plus", ("m sport plus", "msport plus", "m sport plus edition"), tier=4),
+    _std("M Sport Pro", "m-sport-pro", ("m sport pro", "msport pro", "m sport pro edition"), tier=4),
+    _std("M Sport Shadow Edition", "m-sport-shadow-edition",
+         ("m sport shadow edition", "m sport shadow", "msport shadow", "shadow edition"), tier=4),
+)
+
+_BMW_X_TRIMS = (
+    _std("xLine", "xline", ("xline", "x line", "x-line"), tier=3),
+    _std("M Sport X", "m-sport-x", ("m sport x", "msport x"), tier=4),
+)
+
+# phrases that veto an "X5 M"-style trim (the M Sport trim or an M Performance code)
+_XM_EXCL = _M_SPORT_WORDS + ("m40d", "m40i", "m50d", "m50i", "m60i", "m50", "m40", "m60")
+
+
+def _bmw_model(name, slug, aliases, generations, trims, body, segment, excludes=(), x=False) -> Model:
+    std = _BMW_STD_TRIMS + (_BMW_X_TRIMS if x else ())
+    return Model(name=name, slug=slug, aliases=_uniq(aliases), generations=tuple(generations),
+                 trims=tuple(trims) + std, body_types=tuple(body), segment=segment,
+                 excludes=_uniq(excludes))
+
+
+def _series_aliases(n: str) -> tuple[str, ...]:
+    return (f"{n} series", f"{n}-series", f"{n}series", f"{n} serie", f"{n}er", f"{n} ser")
+
+
+# ── 1 Series ──────────────────────────────────────────────────────────────────
+
+ONE_SERIES = _bmw_model(
+    "1 Series", "1-series", _series_aliases("1"),
+    (
+        _gen("e87", "E87", (2004, 2011), ("e87", "e81", "e82", "e88"),
+             ("1st gen", "mk1"), facelift=2007, engines=(
+                 _b("116i", 1599, 122, (2004, 2011)), _b("118i", 1995, 143, (2004, 2011)),
+                 _b("120i", 1995, 170, (2004, 2011)), _b("116d", 1995, 116, (2009, 2011)),
+                 _b("118d", 1995, 143, (2004, 2011)), _b("120d", 1995, 177, (2004, 2011)),
+                 _b("123d", 1995, 204, (2007, 2011)), _b("125i", 2996, 218, (2008, 2011)),
+                 _b("130i", 2996, 265, (2005, 2011)), _b("135i", 2979, 306, (2007, 2011)))),
+        _gen("f20", "F20", (2011, 2019), ("f20", "f21"), ("2nd gen", "mk2"), facelift=2015, engines=(
+            _b("114i", 1598, 102, (2012, 2015)), _b("116i", 1598, 136, (2011, 2019)),
+            _b("118i", 1499, 136, (2011, 2019)), _b("120i", 1998, 184, (2012, 2019)),
+            _b("125i", 1997, 224, (2012, 2019)), _b("114d", 1598, 95, (2012, 2015)),
+            _b("116d", 1496, 116, (2011, 2019)), _b("118d", 1995, 150, (2011, 2019)),
+            _b("120d", 1995, 190, (2011, 2019)), _b("125d", 1995, 224, (2012, 2019)))),
+        _gen("f40", "F40", (2019, 2024), ("f40",), ("3rd gen", "mk3"), engines=(
+            _b("116d", 1496, 116, (2019, 2024)), _b("118i", 1499, 140, (2019, 2024)),
+            _b("118d", 1995, 150, (2019, 2024)), _b("120d", 1995, 190, (2019, 2024)),
+            _b("120i", 1998, 178, (2021, 2024)))),
+        _gen("f70", "F70", (2024, 2027), ("f70",), ("4th gen", "mk4"), engines=(
+            _e("120", 1499, "hybrid", 170, (2024, 2027), ("120 sport", "120 m sport")),
+            _e("120d", 1995, "diesel", 163, (2024, 2027), ("120d", "120 d")))),
+    ),
+    (
+        _perf("1M Coupe", "1m", ("1m", "1m coupe", "1 m coupe", "1 series m", "1 series m coupe", "1 m"),
+              "super", (_e("1M 3.0 N54", 2979, "petrol", 340, (2011, 2012), ("n54",)),),
+              generations=("e87",)),
+        _perf("M135i", "m135i", ("m135i", "m135 i", "m135", "m 135i", "m135i xdrive"), "hot", (
+            _e("M135i 3.0 N55", 2979, "petrol", 320, (2012, 2016), ("n55",)),
+            _e("M135i 2.0", 1998, "petrol", 306, (2019, 2024)),
+            _e("M135 2.0", 1998, "petrol", 300, (2024, 2027))), generations=("f20", "f40", "f70")),
+        _perf("M140i", "m140i", ("m140i", "m140 i", "m140", "m 140i"), "hot",
+              (_e("M140i 3.0 B58", 2998, "petrol", 340, (2016, 2019), ("b58",)),), generations=("f20",)),
+        _perf("128ti", "128ti", ("128ti", "128 ti"), "hot",
+              (_e("128ti 2.0", 1998, "petrol", 265, (2020, 2024)),), generations=("f40",)),
+    ),
+    ("hatchback", "coupe", "convertible"), "small-family",
+)
+
+# ── 2 Series family ───────────────────────────────────────────────────────────
+
+TWO_SERIES = _bmw_model(
+    "2 Series", "2-series", _series_aliases("2") + ("2 series coupe", "2 series convertible"),
+    (
+        _gen("f22", "F22", (2014, 2021), ("f22", "f23", "f87"), facelift=2017, engines=(
+            _b("218i", 1499, 136, (2015, 2021)), _b("220i", 1998, 184, (2014, 2021)),
+            _b("228i", 1997, 245, (2014, 2016)), _b("230i", 1998, 252, (2016, 2021)),
+            _b("218d", 1995, 150, (2014, 2021)), _b("220d", 1995, 190, (2014, 2021)),
+            _b("225d", 1995, 224, (2014, 2019)))),
+        _gen("g42", "G42", (2022, 2027), ("g42", "g87"), engines=(
+            _b("220i", 1998, 184, (2022, 2027)), _b("230i", 1998, 245, (2022, 2025)),
+            _b("220d", 1995, 190, (2022, 2025)))),
+    ),
+    (
+        _perf("M235i", "m235i", ("m235i", "m235 i", "m 235i"), "hot",
+              (_e("M235i 3.0 N55", 2979, "petrol", 326, (2014, 2016), ("n55",)),), generations=("f22",)),
+        _perf("M240i", "m240i", ("m240i", "m240 i", "m 240i", "m240i xdrive"), "hot", (
+            _e("M240i 3.0 B58", 2998, "petrol", 340, (2016, 2021), ("b58",)),
+            _e("M240i xDrive 3.0", 2998, "petrol", 374, (2022, 2027))), generations=("f22", "g42")),
+        _perf("M2", "m2", ("m2", "m2 coupe", "bmw m2"), "super", (
+            _e("M2 3.0 N55", 2979, "petrol", 370, (2016, 2018), ("n55",)),
+            _e("M2 3.0 S58", 2993, "petrol", 460, (2023, 2027), ("s58",))),
+              generations=("f22", "g42"), excludes=("competition", "comp", "m2 cs", "m2c")),
+        _perf("M2 Competition", "m2-competition", ("m2 competition", "m2 comp", "m2c"), "super",
+              (_e("M2 Competition 3.0 S55", 2979, "petrol", 410, (2018, 2021), ("s55",)),),
+              generations=("f22",)),
+        _perf("M2 CS", "m2-cs", ("m2 cs",), "super",
+              (_e("M2 CS 3.0 S55", 2979, "petrol", 450, (2020, 2021)),), generations=("f22",)),
+    ),
+    ("coupe", "convertible"), "small-family",
+    excludes=("active tourer", "gran tourer", "gran coupe", "activetourer", "grantourer"),
+)
+
+TWO_SERIES_ACTIVE_TOURER = _bmw_model(
+    "2 Series Active Tourer", "2-series-active-tourer",
+    ("2 series active tourer", "active tourer", "activetourer", "2 active tourer"),
+    (
+        _gen("f45", "F45", (2014, 2021), ("f45",), facelift=2018, engines=(
+            _b("216i", 1499, 109, (2015, 2021)), _b("218i", 1499, 136, (2014, 2021)),
+            _b("220i", 1998, 192, (2015, 2021)), _b("225i", 1998, 231, (2015, 2021)),
+            _b("225xe", 1499, 224, (2016, 2021)), _b("214d", 1496, 95, (2015, 2018)),
+            _b("216d", 1496, 116, (2014, 2021)), _b("218d", 1995, 150, (2014, 2021)),
+            _b("220d", 1995, 190, (2014, 2021)))),
+        _gen("u06", "U06", (2022, 2027), ("u06",), engines=(
+            _b("218i", 1499, 136, (2022, 2027)), _b("220i", 1499, 170, (2022, 2027)),
+            _b("223i", 1998, 218, (2022, 2025)), _b("218d", 1995, 150, (2022, 2027)),
+            _b("225e", 1499, 245, (2022, 2027)), _b("230e", 1499, 326, (2022, 2027)))),
+    ),
+    (), ("mpv",), "mpv",
+)
+
+TWO_SERIES_GRAN_TOURER = _bmw_model(
+    "2 Series Gran Tourer", "2-series-gran-tourer",
+    ("2 series gran tourer", "gran tourer", "grantourer", "2 gran tourer"),
+    (_gen("f46", "F46", (2015, 2022), ("f46",), facelift=2018, engines=(
+        _b("216i", 1499, 109, (2015, 2022)), _b("218i", 1499, 136, (2015, 2022)),
+        _b("220i", 1998, 192, (2015, 2022)), _b("216d", 1496, 116, (2015, 2022)),
+        _b("218d", 1995, 150, (2015, 2022)), _b("220d", 1995, 190, (2015, 2022)))),),
+    (), ("mpv",), "mpv",
+)
+
+TWO_SERIES_GRAN_COUPE = _bmw_model(
+    "2 Series Gran Coupe", "2-series-gran-coupe",
+    ("2 series gran coupe", "2 gran coupe", "218i gran coupe", "220d gran coupe"),
+    (
+        _gen("f44", "F44", (2020, 2024), ("f44",), engines=(
+            _b("218i", 1499, 140, (2020, 2024)), _b("220i", 1998, 178, (2021, 2024)),
+            _b("218d", 1995, 150, (2020, 2024)), _b("220d", 1995, 190, (2020, 2024)))),
+        _gen("f74", "F74", (2024, 2027), ("f74",), engines=(
+            _e("220", 1499, "hybrid", 170, (2024, 2027), ("220 m sport", "220 sport")),)),
+    ),
+    (
+        _perf("M235i", "m235i", ("m235i", "m235 i", "m 235i", "m235i xdrive", "m235", "m235 xdrive"), "hot", (
+            _e("M235i xDrive 2.0", 1998, "petrol", 306, (2020, 2024)),
+            _e("M235 xDrive 2.0", 1998, "petrol", 300, (2024, 2027)))),
+    ),
+    ("saloon",), "small-family",
+)
+
+# ── 3 Series ──────────────────────────────────────────────────────────────────
+
+_M3_BASE_EXCL = ("competition", "comp", "m3 cs", "m3 csl", "csl", "gts", "sport evolution", "m3 evo",
+                 "m3 evolution", "e30 evo")
+
+THREE_SERIES = _bmw_model(
+    "3 Series", "3-series", _series_aliases("3") + ("3 series compact", "compact"),
+    (
+        _gen("e30", "E30", (1985, 1994), ("e30",), engines=(
+            _b("316i", 1596, 102, (1988, 1994)), _b("318i", 1796, 115, (1985, 1994)),
+            _b("318is", 1796, 136, (1989, 1991)), _b("320i", 1990, 129, (1985, 1991)),
+            _b("325i", 2494, 171, (1985, 1993)))),
+        _gen("e36", "E36", (1991, 2000), ("e36",), ("e36 compact",), engines=(
+            _b("316i", 1596, 102, (1991, 2000)), _b("318i", 1796, 115, (1991, 1998)),
+            _b("318is", 1895, 140, (1993, 1999)), _b("318ti", 1895, 140, (1994, 2000)),
+            _b("318tds", 1665, 90, (1995, 2000)), _b("320i", 1991, 150, (1991, 2000)),
+            _b("323i", 2494, 170, (1995, 2000)), _b("325i", 2494, 192, (1991, 1995)),
+            _b("325td", 2497, 115, (1991, 1995)), _b("325tds", 2497, 143, (1993, 2000)),
+            _b("328i", 2793, 193, (1995, 2000)))),
+        _gen("e46", "E46", (1998, 2006), ("e46",), ("e46 compact",), facelift=2001, engines=(
+            _b("316i", 1796, 115, (1998, 2005), ci=True), _b("316ti", 1796, 115, (2001, 2005)),
+            _b("318i", 1995, 143, (1998, 2005), ci=True), _b("318ti", 1995, 143, (2001, 2005)),
+            _b("320i", 2171, 170, (2000, 2005), ci=True), _b("323i", 2494, 170, (1998, 2000), ci=True),
+            _b("325i", 2494, 192, (2000, 2006), ci=True), _b("325ti", 2494, 192, (2001, 2005)),
+            _b("328i", 2793, 193, (1998, 2000), ci=True), _b("330i", 2979, 231, (2000, 2006), ci=True),
+            _b("318d", 1995, 115, (2001, 2005)), _b("320d", 1995, 150, (1998, 2006), ci=True),
+            _b("320td", 1995, 150, (2001, 2005)), _b("330d", 2926, 204, (1999, 2006), ci=True))),
+        _gen("e90", "E90", (2005, 2013), ("e90", "e91", "e92", "e93"), ("e9x",), facelift=2008, engines=(
+            _b("316i", 1995, 122, (2007, 2012)), _b("318i", 1995, 143, (2005, 2012)),
+            _b("320i", 1995, 170, (2005, 2012)), _b("320si", 1998, 173, (2006, 2006)),
+            _b("323i", 2497, 190, (2007, 2009)), _b("325i", 2996, 218, (2005, 2012)),
+            _b("330i", 2996, 272, (2005, 2012)), _b("335i", 2979, 306, (2006, 2013)),
+            _b("316d", 1995, 116, (2009, 2012)), _b("318d", 1995, 143, (2005, 2012)),
+            _b("320d", 1995, 184, (2005, 2013), extra=("320d efficientdynamics",)),
+            _b("325d", 2993, 204, (2006, 2012)), _b("330d", 2993, 245, (2005, 2012)),
+            _b("335d", 2993, 286, (2006, 2012)))),
+        _gen("f30", "F30", (2012, 2019), ("f30", "f31", "f80", "f81"), facelift=2015, engines=(
+            _b("316i", 1598, 136, (2012, 2015)), _b("318i", 1499, 136, (2015, 2019)),
+            _b("320i", 1998, 184, (2012, 2019)), _b("328i", 1997, 245, (2012, 2016)),
+            _b("330i", 1998, 252, (2016, 2019)), _b("335i", 2979, 306, (2012, 2016)),
+            _b("340i", 2998, 326, (2016, 2019)), _b("330e", 1998, 252, (2016, 2019)),
+            _b("316d", 1995, 116, (2012, 2019)), _b("318d", 1995, 150, (2012, 2019)),
+            _b("320d", 1995, 190, (2012, 2019), extra=("320d efficientdynamics",)),
+            _b("325d", 1995, 224, (2013, 2019)), _b("330d", 2993, 258, (2012, 2019)),
+            _b("335d", 2993, 313, (2013, 2019)))),
+        _gen("g20", "G20", (2019, 2027), ("g20", "g21", "g80", "g81"), facelift=2022, engines=(
+            _b("318i", 1998, 156, (2019, 2027)), _b("320i", 1998, 184, (2019, 2027)),
+            _b("330i", 1998, 258, (2019, 2025)), _b("330e", 1998, 292, (2019, 2027)),
+            _b("318d", 1995, 150, (2019, 2027)), _b("320d", 1995, 190, (2019, 2027)),
+            _b("330d", 2993, 286, (2019, 2022)))),
+    ),
+    (
+        _perf("M340i", "m340i", ("m340i", "m340 i", "m 340i", "m340i xdrive"), "hot",
+              (_e("M340i 3.0 B58", 2998, "petrol", 374, (2019, 2027), ("b58",)),), generations=("g20",)),
+        _perf("M340d", "m340d", ("m340d", "m340 d", "m 340d", "m340d xdrive"), "hot",
+              (_e("M340d 3.0", 2993, "diesel", 340, (2020, 2027)),), generations=("g20",)),
+        _perf("M3", "m3", ("m3", "bmw m3", "m3 saloon", "m3 coupe", "m3 convertible", "m3 touring"), "super", (
+            _e("M3 2.3 S14", 2302, "petrol", 200, (1986, 1991), ("s14",)),
+            _e("M3 3.0 S50", 2990, "petrol", 286, (1993, 1995), ("s50",)),
+            _e("M3 3.2 S50 Evolution", 3201, "petrol", 321, (1996, 1999), ("s50b32",)),
+            _e("M3 3.2 S54", 3246, "petrol", 343, (2000, 2006), ("s54",)),
+            _e("M3 4.0 V8 S65", 3999, "petrol", 420, (2007, 2013), ("s65", "v8")),
+            _e("M3 3.0 S55", 2979, "petrol", 431, (2014, 2019), ("s55",)),
+            _e("M3 3.0 S58", 2993, "petrol", 480, (2021, 2027), ("s58",))),
+              generations=("e30", "e36", "e46", "e90", "f30", "g20"), excludes=_M3_BASE_EXCL),
+        _perf("M3 Sport Evolution", "m3-sport-evolution",
+              ("m3 sport evolution", "m3 sport evo", "m3 evo", "e30 evo", "m3 evolution"), "super",
+              (_e("M3 2.5 S14 Sport Evolution", 2467, "petrol", 238, (1990, 1991)),), generations=("e30",)),
+        _perf("M3 Competition", "m3-competition",
+              ("m3 competition", "m3 comp", "m3 competition pack", "m3 comp pack", "m3 competition package",
+               "m3 competition xdrive"), "super", (
+                  _e("M3 Competition 3.0 S55", 2979, "petrol", 450, (2016, 2019)),
+                  _e("M3 Competition 3.0 S58", 2993, "petrol", 510, (2021, 2027))),
+              generations=("e90", "f30", "g20")),
+        _perf("M3 CS", "m3-cs", ("m3 cs",), "super", (
+            _e("M3 CS 3.2 S54", 3246, "petrol", 343, (2005, 2006)),
+            _e("M3 CS 3.0 S55", 2979, "petrol", 460, (2018, 2019)),
+            _e("M3 CS 3.0 S58", 2993, "petrol", 550, (2023, 2027))),
+              generations=("e46", "f30", "g20")),
+        _perf("M3 CSL", "m3-csl", ("m3 csl", "csl"), "super",
+              (_e("M3 CSL 3.2 S54", 3246, "petrol", 360, (2003, 2004)),), generations=("e46",)),
+        _perf("M3 GTS", "m3-gts", ("m3 gts", "gts"), "super",
+              (_e("M3 GTS 4.4 V8", 4361, "petrol", 450, (2010, 2011)),), generations=("e90",)),
+    ),
+    ("saloon", "estate", "coupe", "convertible", "hatchback"), "exec",
+    excludes=("3 series gt", "gran turismo", "3 series gran turismo", "f34", "320d gt", "320 d gt",
+              "318d gt", "318 d gt", "320i gt", "320 i gt", "330d gt", "330 d gt", "335i gt", "335 i gt",
+              "330i gt", "330 i gt", "325d gt", "325 d gt", "340i gt", "340 i gt"),
+)
+
+THREE_SERIES_GT = _bmw_model(
+    "3 Series Gran Turismo", "3-series-gt",
+    ("3 series gt", "3 series gran turismo", "3 gt", "3gt", "gran turismo"),
+    (_gen("f34", "F34", (2013, 2020), ("f34",), facelift=2016, engines=(
+        _e("318d GT", 1995, "diesel", 150, (2013, 2020), ("318d gt", "318 d gt")),
+        _e("320d GT", 1995, "diesel", 190, (2013, 2020), ("320d gt", "320 d gt")),
+        _e("325d GT", 1995, "diesel", 224, (2014, 2020), ("325d gt", "325 d gt")),
+        _e("330d GT", 2993, "diesel", 258, (2013, 2020), ("330d gt", "330 d gt")),
+        _e("335d GT", 2993, "diesel", 313, (2013, 2016), ("335d gt", "335 d gt")),
+        _e("320i GT", 1998, "petrol", 184, (2013, 2020), ("320i gt", "320 i gt")),
+        _e("328i GT", 1997, "petrol", 245, (2013, 2016), ("328i gt", "328 i gt")),
+        _e("330i GT", 1998, "petrol", 252, (2016, 2020), ("330i gt", "330 i gt")),
+        _e("335i GT", 2979, "petrol", 306, (2013, 2016), ("335i gt", "335 i gt")),
+        _e("340i GT", 2998, "petrol", 326, (2016, 2020), ("340i gt", "340 i gt")))),),
+    (), ("hatchback",), "exec",
+    excludes=("5 series", "6 series"),
+)
+
+# ── 4 Series ──────────────────────────────────────────────────────────────────
+
+FOUR_SERIES = _bmw_model(
+    "4 Series", "4-series", _series_aliases("4") + ("4 series gran coupe", "gran coupe"),
+    (
+        _gen("f32", "F32", (2013, 2020), ("f32", "f33", "f36", "f82", "f83"), facelift=2017, engines=(
+            _b("418i", 1499, 136, (2016, 2020)), _b("420i", 1998, 184, (2013, 2020)),
+            _b("428i", 1997, 245, (2013, 2016)), _b("430i", 1998, 252, (2016, 2020)),
+            _b("435i", 2979, 306, (2013, 2016)), _b("440i", 2998, 326, (2016, 2020)),
+            _b("418d", 1995, 150, (2014, 2020)), _b("420d", 1995, 190, (2013, 2020)),
+            _b("425d", 1995, 224, (2014, 2020)), _b("430d", 2993, 258, (2013, 2020)),
+            _b("435d", 2993, 313, (2013, 2020)))),
+        _gen("g22", "G22", (2020, 2027), ("g22", "g23", "g26", "g82", "g83"), facelift=2024, engines=(
+            _b("420i", 1998, 184, (2020, 2027)), _b("430i", 1998, 245, (2020, 2024)),
+            _b("420d", 1995, 190, (2020, 2027)), _b("430d", 2993, 286, (2020, 2022)))),
+    ),
+    (
+        _perf("M440i", "m440i", ("m440i", "m440 i", "m 440i", "m440i xdrive"), "hot",
+              (_e("M440i 3.0 B58", 2998, "petrol", 374, (2020, 2027), ("b58",)),), generations=("g22",)),
+        _perf("M440d", "m440d", ("m440d", "m440 d", "m 440d", "m440d xdrive"), "hot",
+              (_e("M440d 3.0", 2993, "diesel", 340, (2020, 2024)),), generations=("g22",)),
+        _perf("M4", "m4", ("m4", "bmw m4", "m4 coupe", "m4 convertible"), "super", (
+            _e("M4 3.0 S55", 2979, "petrol", 431, (2014, 2020), ("s55",)),
+            _e("M4 3.0 S58", 2993, "petrol", 480, (2021, 2027), ("s58",))),
+              generations=("f32", "g22"),
+              excludes=("competition", "comp", "m4 cs", "m4 csl", "csl", "gts", "dtm")),
+        _perf("M4 Competition", "m4-competition",
+              ("m4 competition", "m4 comp", "m4 competition pack", "m4 comp pack", "m4 competition xdrive"),
+              "super", (_e("M4 Competition 3.0 S55", 2979, "petrol", 450, (2016, 2020)),
+                        _e("M4 Competition 3.0 S58", 2993, "petrol", 510, (2021, 2027))),
+              generations=("f32", "g22")),
+        _perf("M4 CS", "m4-cs", ("m4 cs",), "super", (
+            _e("M4 CS 3.0 S55", 2979, "petrol", 460, (2017, 2019)),
+            _e("M4 CS 3.0 S58", 2993, "petrol", 550, (2024, 2027))), generations=("f32", "g22")),
+        _perf("M4 GTS", "m4-gts", ("m4 gts", "gts"), "super",
+              (_e("M4 GTS 3.0 S55", 2979, "petrol", 500, (2016, 2016)),), generations=("f32",)),
+        _perf("M4 CSL", "m4-csl", ("m4 csl", "csl"), "super",
+              (_e("M4 CSL 3.0 S58", 2993, "petrol", 550, (2022, 2023)),), generations=("g22",)),
+    ),
+    ("coupe", "convertible", "hatchback"), "exec",
+)
+
+# ── 5 Series ──────────────────────────────────────────────────────────────────
+
+FIVE_SERIES = _bmw_model(
+    "5 Series", "5-series", _series_aliases("5"),
+    (
+        _gen("e39", "E39", (1996, 2004), ("e39",), facelift=2000, engines=(
+            _b("520i", 1991, 150, (1996, 2004)), _b("523i", 2494, 170, (1996, 2000)),
+            _b("525i", 2494, 192, (2000, 2004)), _b("528i", 2793, 193, (1996, 2000)),
+            _b("530i", 2979, 231, (2000, 2004)), _b("535i", 3498, 245, (1996, 2003)),
+            _b("540i", 4398, 286, (1996, 2004)), _b("520d", 1951, 136, (2000, 2004)),
+            _b("525d", 2497, 163, (2000, 2004)), _b("525tds", 2497, 143, (1996, 2000)),
+            _b("530d", 2926, 193, (1998, 2004)))),
+        _gen("e60", "E60", (2003, 2010), ("e60", "e61"), facelift=2007, engines=(
+            _b("520i", 1995, 170, (2003, 2010)), _b("523i", 2497, 190, (2005, 2010)),
+            _b("525i", 2497, 218, (2003, 2010)), _b("530i", 2996, 272, (2003, 2010)),
+            _b("540i", 4000, 306, (2005, 2010)), _b("545i", 4398, 333, (2003, 2005)),
+            _b("550i", 4799, 367, (2005, 2010)), _b("520d", 1995, 177, (2005, 2010)),
+            _b("525d", 2993, 197, (2004, 2010)), _b("530d", 2993, 235, (2003, 2010)),
+            _b("535d", 2993, 286, (2004, 2010)))),
+        _gen("f10", "F10", (2010, 2017), ("f10", "f11", "f18"), facelift=2013, engines=(
+            _b("520i", 1997, 184, (2011, 2017)), _b("523i", 2996, 204, (2010, 2011)),
+            _b("528i", 1997, 245, (2010, 2016)), _b("535i", 2979, 306, (2010, 2016)),
+            _b("550i", 4395, 449, (2010, 2016)), _b("518d", 1995, 150, (2013, 2017)),
+            _b("520d", 1995, 190, (2010, 2017), extra=("520d efficientdynamics",)),
+            _b("525d", 1995, 218, (2011, 2017)), _b("530d", 2993, 258, (2010, 2017)),
+            _b("535d", 2993, 313, (2010, 2017)),
+            _e("ActiveHybrid 5", 2979, "hybrid", 340, (2012, 2016), ("activehybrid 5", "active hybrid 5")))),
+        _gen("g30", "G30", (2017, 2023), ("g30", "g31", "f90"), facelift=2020, engines=(
+            _b("520i", 1998, 184, (2017, 2023)), _b("530i", 1998, 252, (2017, 2023)),
+            _b("540i", 2998, 340, (2017, 2023)), _b("520d", 1995, 190, (2017, 2023)),
+            _b("530d", 2993, 286, (2017, 2023)), _b("540d", 2993, 340, (2017, 2020)),
+            _b("530e", 1998, 292, (2017, 2023)), _b("545e", 2998, 394, (2020, 2023)))),
+        _gen("g60", "G60", (2023, 2027), ("g60", "g61", "g90"), engines=(
+            _b("520i", 1998, 208, (2023, 2027)), _b("520d", 1995, 197, (2023, 2027)),
+            _b("530e", 1998, 299, (2024, 2027)), _b("550e", 2998, 489, (2024, 2027)))),
+    ),
+    (
+        _perf("M550d", "m550d", ("m550d", "m550 d", "m 550d", "m550d xdrive"), "hot", (
+            _e("M550d 3.0 Tri-Turbo", 2993, "diesel", 381, (2012, 2017), ("tri turbo",)),
+            _e("M550d 3.0 Quad-Turbo", 2993, "diesel", 400, (2017, 2020), ("quad turbo",))),
+              generations=("f10", "g30")),
+        _perf("M550i", "m550i", ("m550i", "m550 i", "m 550i", "m550i xdrive"), "hot",
+              (_e("M550i 4.4 V8", 4395, "petrol", 530, (2017, 2023)),), generations=("g30",)),
+        _perf("M5", "m5", ("m5", "bmw m5", "m5 touring"), "super", (
+            _e("M5 4.9 V8 S62", 4941, "petrol", 400, (1998, 2003), ("s62",)),
+            _e("M5 5.0 V10 S85", 4999, "petrol", 507, (2005, 2010), ("s85", "v10")),
+            _e("M5 4.4 V8 S63", 4395, "petrol", 560, (2011, 2016), ("s63",)),
+            _e("M5 4.4 V8 xDrive", 4395, "petrol", 600, (2018, 2023)),
+            _e("M5 4.4 V8 Hybrid", 4395, "plugin-hybrid", 727, (2024, 2027))),
+              generations=("e39", "e60", "f10", "g30", "g60"), excludes=("competition", "comp", "m5 cs")),
+        _perf("M5 Competition", "m5-competition", ("m5 competition", "m5 comp", "m5 competition pack"), "super", (
+            _e("M5 Competition 4.4 S63", 4395, "petrol", 575, (2014, 2016)),
+            _e("M5 Competition 4.4 xDrive", 4395, "petrol", 625, (2018, 2023))), generations=("f10", "g30")),
+        _perf("M5 CS", "m5-cs", ("m5 cs",), "super",
+              (_e("M5 CS 4.4 V8", 4395, "petrol", 635, (2021, 2022)),), generations=("g30",)),
+    ),
+    ("saloon", "estate"), "exec",
+    excludes=("5 series gt", "gran turismo", "5 series gran turismo", "f07", "530d gt", "530 d gt",
+              "535i gt", "535 i gt", "520d gt", "520 d gt", "535d gt", "535 d gt", "550i gt", "550 i gt"),
+)
+
+FIVE_SERIES_GT = _bmw_model(
+    "5 Series Gran Turismo", "5-series-gt", ("5 series gt", "5 series gran turismo", "5 gt", "5gt"),
+    (_gen("f07", "F07", (2009, 2017), ("f07",), facelift=2013, engines=(
+        _e("520d GT", 1995, "diesel", 184, (2013, 2017), ("520d gt", "520 d gt")),
+        _e("530d GT", 2993, "diesel", 258, (2009, 2017), ("530d gt", "530 d gt")),
+        _e("535d GT", 2993, "diesel", 313, (2010, 2017), ("535d gt", "535 d gt")),
+        _e("535i GT", 2979, "petrol", 306, (2009, 2017), ("535i gt", "535 i gt")),
+        _e("550i GT", 4395, "petrol", 407, (2009, 2017), ("550i gt", "550 i gt")))),),
+    (), ("hatchback",), "exec",
+)
+
+# ── 6 / 7 / 8 Series ──────────────────────────────────────────────────────────
+
+SIX_SERIES = _bmw_model(
+    "6 Series", "6-series", _series_aliases("6") + ("6 series gran coupe",),
+    (
+        _gen("e63", "E63", (2004, 2010), ("e63", "e64"), facelift=2007, engines=(
+            _b("630i", 2996, 272, (2004, 2010), ci=True), _b("635d", 2993, 286, (2007, 2010)),
+            _b("645ci", 4398, 333, (2004, 2005)), _b("650i", 4799, 367, (2005, 2010), ci=True))),
+        _gen("f12", "F12", (2011, 2018), ("f12", "f13", "f06"), facelift=2015, engines=(
+            _b("640i", 2979, 320, (2011, 2018)), _b("640d", 2993, 313, (2011, 2018)),
+            _b("650i", 4395, 449, (2011, 2018)))),
+    ),
+    (
+        _perf("M6", "m6", ("m6", "bmw m6", "m6 gran coupe", "m6 convertible"), "super", (
+            _e("M6 5.0 V10", 4999, "petrol", 507, (2005, 2010), ("v10", "s85")),
+            _e("M6 4.4 V8", 4395, "petrol", 560, (2012, 2018), ("s63",))),
+              generations=("e63", "f12"), excludes=("competition", "comp")),
+        _perf("M6 Competition", "m6-competition", ("m6 competition", "m6 comp", "m6 competition pack"), "super",
+              (_e("M6 Competition 4.4 V8", 4395, "petrol", 600, (2014, 2018)),), generations=("f12",)),
+    ),
+    ("coupe", "convertible", "saloon"), "luxury",
+    excludes=("6 series gt", "gran turismo", "6 series gran turismo", "g32", "630d gt", "630 d gt",
+              "630i gt", "630 i gt", "640i gt", "640 i gt", "620d gt", "620 d gt", "640d gt", "640 d gt"),
+)
+
+SIX_SERIES_GT = _bmw_model(
+    "6 Series Gran Turismo", "6-series-gt", ("6 series gt", "6 series gran turismo", "6 gt", "6gt"),
+    (_gen("g32", "G32", (2017, 2023), ("g32",), facelift=2020, engines=(
+        _e("620d GT", 1995, "diesel", 190, (2017, 2023), ("620d gt", "620 d gt")),
+        _e("630d GT", 2993, "diesel", 265, (2017, 2023), ("630d gt", "630 d gt")),
+        _e("640d GT", 2993, "diesel", 320, (2017, 2020), ("640d gt", "640 d gt")),
+        _e("630i GT", 1998, "petrol", 258, (2017, 2023), ("630i gt", "630 i gt")),
+        _e("640i GT", 2998, "petrol", 340, (2017, 2020), ("640i gt", "640 i gt")))),),
+    (), ("hatchback",), "luxury",
+)
+
+SEVEN_SERIES = _bmw_model(
+    "7 Series", "7-series", _series_aliases("7"),
+    (
+        _gen("e38", "E38", (1995, 2001), ("e38",), facelift=1998, engines=(
+            _b("728i", 2793, 193, (1995, 2001), lwb=True), _b("735i", 3498, 238, (1996, 2001), lwb=True),
+            _b("740i", 4398, 286, (1995, 2001), lwb=True), _b("750i", 5379, 326, (1995, 2001), lwb=True),
+            _b("725tds", 2497, 143, (1996, 2001)), _b("730d", 2926, 193, (1998, 2001)),
+            _b("740d", 3901, 245, (1999, 2001)))),
+        _gen("e65", "E65", (2001, 2008), ("e65", "e66"), facelift=2005, engines=(
+            _b("730i", 2996, 258, (2005, 2008), lwb=True), _b("735i", 3600, 272, (2001, 2005), lwb=True),
+            _b("740i", 4000, 306, (2005, 2008), lwb=True), _b("745i", 4398, 333, (2001, 2005), lwb=True),
+            _b("750i", 4799, 367, (2005, 2008), lwb=True), _b("760i", 5972, 445, (2003, 2008), lwb=True),
+            _b("730d", 2993, 231, (2002, 2008), lwb=True), _b("745d", 4423, 300, (2005, 2008)))),
+        _gen("f01", "F01", (2008, 2015), ("f01", "f02", "f04"), facelift=2012, engines=(
+            _b("730d", 2993, 258, (2008, 2015), lwb=True), _b("740d", 2993, 313, (2009, 2015), lwb=True),
+            _b("740i", 2979, 326, (2008, 2015), lwb=True), _b("750i", 4395, 449, (2008, 2015), lwb=True),
+            _b("760i", 5972, 544, (2009, 2015), lwb=True),
+            _e("ActiveHybrid 7", 2979, "hybrid", 354, (2010, 2015), ("activehybrid 7", "active hybrid 7")))),
+        _gen("g11", "G11", (2015, 2022), ("g11", "g12"), facelift=2019, engines=(
+            _b("725d", 1995, 231, (2016, 2019), lwb=True), _b("730d", 2993, 265, (2015, 2022), lwb=True),
+            _b("740d", 2993, 340, (2016, 2022), lwb=True), _b("740i", 2998, 340, (2015, 2022), lwb=True),
+            _b("750i", 4395, 530, (2015, 2022), lwb=True), _b("740e", 1998, 326, (2016, 2019), lwb=True),
+            _b("745e", 2998, 394, (2019, 2022), lwb=True))),
+        _gen("g70", "G70", (2022, 2027), ("g70",), engines=(
+            _b("740d", 2993, 300, (2022, 2027)), _b("750e", 2998, 489, (2023, 2027)))),
+    ),
+    (
+        _perf("M760Li", "m760li", ("m760li", "m760 li", "m760i", "m760 i", "m 760li", "m760li xdrive"), "super",
+              (_e("M760Li 6.6 V12", 6592, "petrol", 609, (2016, 2022), ("v12",)),), generations=("g11",)),
+        _perf("M760e", "m760e", ("m760e", "m760 e", "m760e xdrive"), "hot",
+              (_e("M760e 3.0 Hybrid", 2998, "plugin-hybrid", 571, (2023, 2027)),), generations=("g70",)),
+    ),
+    ("saloon",), "luxury",
+)
+
+EIGHT_SERIES = _bmw_model(
+    "8 Series", "8-series", _series_aliases("8") + ("8 series gran coupe",),
+    (
+        _gen("e31", "E31", (1990, 1999), ("e31",), engines=(
+            _b("840ci", 4398, 286, (1993, 1999), extra=("840i",)), _b("850i", 4988, 300, (1990, 1994)),
+            _b("850ci", 5379, 326, (1994, 1999)))),
+        _gen("g14", "G14", (2018, 2027), ("g14", "g15", "g16", "f91", "f92", "f93"), facelift=2022, engines=(
+            _b("840i", 2998, 340, (2019, 2027)), _b("840d", 2993, 320, (2018, 2023)))),
+    ),
+    (
+        _perf("850CSi", "850csi", ("850csi", "850 csi"), "super",
+              (_e("850CSi 5.6 V12", 5576, "petrol", 380, (1992, 1996), ("s70",)),), generations=("e31",)),
+        _perf("M850i", "m850i", ("m850i", "m850 i", "m 850i", "m850i xdrive"), "hot",
+              (_e("M850i 4.4 V8", 4395, "petrol", 530, (2018, 2027)),), generations=("g14",)),
+        _perf("M8", "m8", ("m8", "bmw m8", "m8 gran coupe"), "super",
+              (_e("M8 4.4 V8", 4395, "petrol", 600, (2019, 2022)),), generations=("g14",),
+              excludes=("competition", "comp")),
+        _perf("M8 Competition", "m8-competition", ("m8 competition", "m8 comp"), "super",
+              (_e("M8 Competition 4.4 V8", 4395, "petrol", 625, (2019, 2027)),), generations=("g14",)),
+    ),
+    ("coupe", "convertible", "saloon"), "luxury",
+)
+
+# ── Z cars ────────────────────────────────────────────────────────────────────
+
+Z3 = _bmw_model(
+    "Z3", "z3", ("z3",),
+    (_gen("e36-7", "E36/7", (1996, 2002), ("e36/7", "e36/8", "e367", "e368"), ("e36 7", "e36 8"), engines=(
+        _e("1.8", 1895, "petrol", 115, (1996, 2002), ("z3 1.8",)),
+        _e("1.9", 1895, "petrol", 140, (1996, 1999), ("z3 1.9",)),
+        _e("2.0", 1991, "petrol", 150, (1999, 2000), ("z3 2.0",)),
+        _e("2.2i", 2171, "petrol", 170, (2000, 2002), ("2.2i", "2.2 i")),
+        _e("2.8", 2793, "petrol", 193, (1997, 2000), ("z3 2.8",)),
+        _e("3.0i", 2979, "petrol", 231, (2000, 2002), ("3.0i", "3.0 i")))),),
+    (
+        _perf("M Roadster", "m-roadster", ("m roadster", "z3 m roadster", "z3m roadster", "z3m", "z3 m"), "super", (
+            _e("M Roadster 3.2 S50", 3201, "petrol", 321, (1997, 2000), ("s50",)),
+            _e("M Roadster 3.2 S54", 3246, "petrol", 325, (2001, 2002), ("s54",))),
+              excludes=("m coupe",) + _M_SPORT_WORDS),
+        _perf("M Coupe", "m-coupe", ("m coupe", "z3 m coupe", "z3m coupe"), "super", (
+            _e("M Coupe 3.2 S50", 3201, "petrol", 321, (1998, 2000)),
+            _e("M Coupe 3.2 S54", 3246, "petrol", 325, (2001, 2002))), excludes=_M_SPORT_WORDS),
+    ),
+    ("convertible", "coupe"), "sports",
+)
+
+Z4 = _bmw_model(
+    "Z4", "z4", ("z4",),
+    (
+        _gen("e85", "E85", (2003, 2009), ("e85", "e86"), facelift=2006, engines=(
+            _e("2.0i", 1995, "petrol", 150, (2005, 2009), ("2.0i", "2.0 i")),
+            _e("2.2i", 2171, "petrol", 170, (2003, 2006), ("2.2i", "2.2 i")),
+            _e("2.5i", 2494, "petrol", 192, (2003, 2006), ("2.5i", "2.5 i")),
+            _e("2.5si", 2497, "petrol", 218, (2006, 2009), ("2.5si", "2.5 si")),
+            _e("3.0i", 2979, "petrol", 231, (2003, 2006), ("3.0i", "3.0 i")),
+            _e("3.0si", 2996, "petrol", 265, (2006, 2009), ("3.0si", "3.0 si")))),
+        _gen("e89", "E89", (2009, 2016), ("e89",), facelift=2013, engines=(
+            _bx("18i", 1997, 156, (2013, 2016), "s"), _bx("20i", 1997, 184, (2011, 2016), "s"),
+            _bx("23i", 2497, 204, (2009, 2011), "s"), _bx("28i", 1997, 245, (2011, 2016), "s"),
+            _bx("30i", 2996, 258, (2009, 2011), "s"), _bx("35i", 2979, 306, (2009, 2016), "s"),
+            _bx("35is", 2979, 340, (2010, 2016), "s"))),
+        _gen("g29", "G29", (2019, 2027), ("g29",), facelift=2022, engines=(
+            _bx("20i", 1998, 197, (2019, 2027), "s"), _bx("30i", 1998, 258, (2019, 2027), "s"))),
+    ),
+    (
+        _perf("Z4 M", "z4-m", ("z4 m roadster", "z4 m coupe", "z4m", "z4 m", "m roadster", "m coupe"), "super",
+              (_e("Z4 M 3.2 S54", 3246, "petrol", 343, (2006, 2009), ("s54",)),), generations=("e85",),
+              excludes=_M_SPORT_WORDS + ("m40i",)),
+        _perf("M40i", "m40i", ("m40i", "m40 i", "z4 m40i"), "hot",
+              (_e("M40i 3.0 B58", 2998, "petrol", 340, (2019, 2027), ("b58",)),), generations=("g29",)),
+    ),
+    ("convertible", "coupe"), "sports",
+)
+
+Z8 = _bmw_model(
+    "Z8", "z8", ("z8",),
+    (_gen("e52", "E52", (2000, 2003), ("e52",), engines=(_e("4.9 V8", 4941, "petrol", 400, (2000, 2003), ("s62",)),)),),
+    (), ("convertible",), "sports",
+)
+
+
+# ── X models ──────────────────────────────────────────────────────────────────
+
+def _m_perf(code, ps_engines, gens, perf="hot", fuel=None) -> Trim:
+    """BMW M Performance trim of an X model: 'M40d' → aliases 'm40d', 'm40 d', 'x3 m40d'…"""
+    c = code.lower()
+    num, suf = re.fullmatch(r"m(\d{2})([a-z]*)", c).groups()
+    al = [c, f"m{num} {suf}".strip(), f"m {num}{suf}", f"{c} xdrive"]
+    return _perf(code, c, al, perf, ps_engines, generations=gens)
+
+
+def _x_m(model_code, engines_comp, gens):
+    """X3 M / X5 M style super trims: base and Competition."""
+    mc = model_code.lower()
+    base, comp = engines_comp
+    trims = [_perf(f"{model_code} M", f"{mc}-m", (f"{mc} m", f"{mc}m", f"bmw {mc} m"), "super", base,
+                   generations=gens, excludes=_XM_EXCL + ("competition", "comp"))]
+    if comp:
+        trims.append(_perf(f"{model_code} M Competition", f"{mc}-m-competition",
+                           (f"{mc} m competition", f"{mc}m competition", f"{mc} m comp", f"{mc}m comp"),
+                           "super", comp, generations=gens, excludes=_M_SPORT_WORDS))
+    return tuple(trims)
+
+
+X1 = _bmw_model(
+    "X1", "x1", ("x1",),
+    (
+        _gen("e84", "E84", (2009, 2015), ("e84",), facelift=2012, engines=(
+            _bx("18i", 1995, 150, (2010, 2015), "sx"), _bx("20i", 1997, 184, (2012, 2015), "sx"),
+            _bx("28i", 1997, 245, (2012, 2015)), _bx("16d", 1995, 116, (2012, 2015), "s"),
+            _bx("18d", 1995, 143, (2009, 2015), "sx"), _bx("20d", 1995, 184, (2009, 2015), "sx"),
+            _bx("23d", 1995, 218, (2010, 2015)), _bx("25d", 1995, 218, (2012, 2015)))),
+        _gen("f48", "F48", (2015, 2022), ("f48",), facelift=2019, engines=(
+            _bx("18i", 1499, 140, (2015, 2022), "sx"), _bx("20i", 1998, 192, (2015, 2022), "sx"),
+            _bx("25i", 1998, 231, (2015, 2019)), _bx("16d", 1496, 116, (2015, 2020), "s"),
+            _bx("18d", 1995, 150, (2015, 2022), "sx"), _bx("20d", 1995, 190, (2015, 2022), "sx"),
+            _bx("25d", 1995, 231, (2015, 2020)), _bx("25e", 1499, 220, (2020, 2022)))),
+        _gen("u11", "U11", (2022, 2027), ("u11",), engines=(
+            _bx("18i", 1499, 136, (2022, 2027), "s"), _bx("20i", 1499, 170, (2023, 2027), "s"),
+            _bx("23i", 1998, 218, (2022, 2025)), _bx("18d", 1995, 150, (2022, 2027), "s"),
+            _bx("23d", 1995, 211, (2022, 2025)), _bx("25e", 1499, 245, (2022, 2027)),
+            _bx("30e", 1499, 326, (2022, 2027)))),
+    ),
+    (_m_perf("M35i", (_e("M35i 2.0", 1998, "petrol", 300, (2023, 2027)),), ("u11",)),),
+    ("suv",), "suv", excludes=("ix1",), x=True,
+)
+
+X2 = _bmw_model(
+    "X2", "x2", ("x2",),
+    (
+        _gen("f39", "F39", (2018, 2023), ("f39",), engines=(
+            _bx("18i", 1499, 140, (2018, 2023), "s"), _bx("20i", 1998, 192, (2018, 2023), "sx"),
+            _bx("18d", 1995, 150, (2018, 2023), "sx"), _bx("20d", 1995, 190, (2018, 2023), "x"),
+            _bx("25d", 1995, 231, (2018, 2020)), _bx("25e", 1499, 220, (2020, 2023)))),
+        _gen("u10", "U10", (2024, 2027), ("u10",), engines=(
+            _bx("20i", 1499, 170, (2024, 2027), "s"), _bx("20d", 1995, 163, (2024, 2027), "x"))),
+    ),
+    (_m_perf("M35i", (_e("M35i 2.0 F39", 1998, "petrol", 306, (2018, 2023)),
+                      _e("M35i 2.0 U10", 1998, "petrol", 300, (2024, 2027))), ("f39", "u10")),),
+    ("suv",), "suv", excludes=("ix2",), x=True,
+)
+
+X3 = _bmw_model(
+    "X3", "x3", ("x3",),
+    (
+        _gen("e83", "E83", (2004, 2010), ("e83",), facelift=2007, engines=(
+            _e("2.0i", 1995, "petrol", 150, (2004, 2010), ("2.0i", "2.0 i")),
+            _e("2.5i", 2494, "petrol", 192, (2004, 2006), ("2.5i", "2.5 i", "2.5si", "2.5 si")),
+            _e("3.0i", 2979, "petrol", 231, (2004, 2006), ("3.0i", "3.0 i")),
+            _e("3.0si", 2996, "petrol", 272, (2006, 2010), ("3.0si", "3.0 si", "xdrive30i")),
+            _e("2.0d", 1995, "diesel", 177, (2004, 2010), ("2.0d", "2.0 d", "xdrive20d", "xdrive 20d", "20d")),
+            _e("3.0d", 2993, "diesel", 218, (2004, 2010), ("3.0d", "3.0 d", "xdrive30d", "xdrive 30d", "30d")),
+            _e("3.0sd", 2993, "diesel", 286, (2006, 2010), ("3.0sd", "3.0 sd", "xdrive35d", "35d")))),
+        _gen("f25", "F25", (2010, 2017), ("f25",), facelift=2014, engines=(
+            _bx("20i", 1997, 184, (2011, 2017)), _bx("28i", 1997, 245, (2011, 2016)),
+            _bx("35i", 2979, 306, (2010, 2016)), _bx("18d", 1995, 150, (2012, 2017), "s"),
+            _bx("20d", 1995, 190, (2010, 2017), "xs"), _bx("30d", 2993, 258, (2011, 2017)),
+            _bx("35d", 2993, 313, (2011, 2017)))),
+        _gen("g01", "G01", (2017, 2024), ("g01", "f97"), facelift=2021, engines=(
+            _bx("20i", 1998, 184, (2017, 2024)), _bx("30i", 1998, 252, (2017, 2021)),
+            _bx("18d", 1995, 150, (2018, 2021), "s"), _bx("20d", 1995, 190, (2017, 2024)),
+            _bx("30d", 2993, 286, (2017, 2024)), _bx("30e", 1998, 292, (2020, 2024)))),
+        _gen("g45", "G45", (2024, 2027), ("g45",), engines=(
+            _e("xDrive20", 1998, "hybrid", 208, (2024, 2027), ("xdrive20", "xdrive 20", "20 xdrive")),
+            _bx("20d", 1995, 197, (2024, 2027)), _bx("30e", 1998, 299, (2024, 2027)))),
+    ),
+    (
+        _m_perf("M40i", (_e("M40i 3.0 B58", 2998, "petrol", 360, (2017, 2024), ("b58",)),), ("g01",)),
+        _m_perf("M40d", (_e("M40d 3.0", 2993, "diesel", 340, (2018, 2024)),), ("g01",)),
+        _m_perf("M50", (_e("M50 3.0", 2998, "hybrid", 398, (2024, 2027)),), ("g45",)),
+    ) + _x_m("X3", ((_e("X3 M 3.0 S58", 2993, "petrol", 480, (2019, 2024), ("s58",)),),
+                    (_e("X3 M Competition 3.0 S58", 2993, "petrol", 510, (2019, 2024)),)), ("g01",)),
+    ("suv",), "suv", excludes=("ix3",), x=True,
+)
+
+X4 = _bmw_model(
+    "X4", "x4", ("x4",),
+    (
+        _gen("f26", "F26", (2014, 2018), ("f26",), engines=(
+            _bx("20i", 1997, 184, (2014, 2018)), _bx("28i", 1997, 245, (2014, 2016)),
+            _bx("35i", 2979, 306, (2014, 2016)), _bx("20d", 1995, 190, (2014, 2018)),
+            _bx("30d", 2993, 258, (2014, 2018)), _bx("35d", 2993, 313, (2014, 2018)))),
+        _gen("g02", "G02", (2018, 2027), ("g02", "f98"), facelift=2021, engines=(
+            _bx("20i", 1998, 184, (2018, 2025)), _bx("30i", 1998, 252, (2018, 2021)),
+            _bx("20d", 1995, 190, (2018, 2025)), _bx("30d", 2993, 286, (2018, 2025)))),
+    ),
+    (
+        _m_perf("M40i", (_e("M40i 3.0 N55", 2979, "petrol", 360, (2016, 2018), ("n55",)),
+                         _e("M40i 3.0 B58", 2998, "petrol", 360, (2018, 2025), ("b58",))), ("f26", "g02")),
+        _m_perf("M40d", (_e("M40d 3.0", 2993, "diesel", 340, (2018, 2025)),), ("g02",)),
+    ) + _x_m("X4", ((_e("X4 M 3.0 S58", 2993, "petrol", 480, (2019, 2025), ("s58",)),),
+                    (_e("X4 M Competition 3.0 S58", 2993, "petrol", 510, (2019, 2025)),)), ("g02",)),
+    ("suv",), "suv", x=True,
+)
+
+X5 = _bmw_model(
+    "X5", "x5", ("x5",),
+    (
+        _gen("e53", "E53", (2000, 2006), ("e53",), facelift=2003, engines=(
+            _e("3.0i", 2979, "petrol", 231, (2000, 2006), ("3.0i", "3.0 i")),
+            _e("4.4i", 4398, "petrol", 320, (2000, 2006), ("4.4i", "4.4 i")),
+            _e("4.6is", 4619, "petrol", 347, (2002, 2003), ("4.6is", "4.6 is")),
+            _e("4.8is", 4799, "petrol", 360, (2004, 2006), ("4.8is", "4.8 is")),
+            _e("3.0d", 2926, "diesel", 218, (2001, 2006), ("3.0d", "3.0 d", "30d")))),
+        _gen("e70", "E70", (2007, 2013), ("e70",), facelift=2010, engines=(
+            _bx("30d", 2993, 245, (2007, 2013), extra=("3.0d", "3.0 d")),
+            _bx("35d", 2993, 286, (2008, 2010), extra=("3.0sd", "3.0 sd")),
+            _bx("40d", 2993, 306, (2010, 2013)), _bx("30i", 2996, 272, (2007, 2010), extra=("3.0si",)),
+            _bx("35i", 2979, 306, (2010, 2013)), _bx("48i", 4799, 355, (2007, 2010), extra=("4.8i",)),
+            _bx("50i", 4395, 407, (2010, 2013)))),
+        _gen("f15", "F15", (2013, 2018), ("f15", "f85"), engines=(
+            _bx("25d", 1995, 231, (2013, 2018), "sx"), _bx("30d", 2993, 258, (2013, 2018)),
+            _bx("40d", 2993, 313, (2013, 2018)), _bx("35i", 2979, 306, (2013, 2018)),
+            _bx("50i", 4395, 450, (2013, 2018)), _bx("40e", 1997, 313, (2015, 2018)))),
+        _gen("g05", "G05", (2018, 2027), ("g05", "f95"), facelift=2023, engines=(
+            _bx("30d", 2993, 298, (2018, 2027)), _bx("40d", 2993, 352, (2019, 2027)),
+            _bx("40i", 2998, 381, (2018, 2027)), _bx("45e", 2998, 394, (2019, 2023)),
+            _bx("50e", 2998, 489, (2023, 2027)))),
+    ),
+    (
+        _m_perf("M50d", (_e("M50d 3.0 Tri-Turbo", 2993, "diesel", 381, (2012, 2018), ("tri turbo",)),
+                         _e("M50d 3.0 Quad-Turbo", 2993, "diesel", 400, (2018, 2020), ("quad turbo",))),
+                ("e70", "f15", "g05")),
+        _m_perf("M50i", (_e("M50i 4.4 V8", 4395, "petrol", 530, (2020, 2023)),), ("g05",)),
+        _m_perf("M60i", (_e("M60i 4.4 V8", 4395, "hybrid", 530, (2023, 2027)),), ("g05",)),
+    ) + _x_m("X5", ((_e("X5 M 4.4 V8 E70", 4395, "petrol", 555, (2009, 2013)),
+                     _e("X5 M 4.4 V8 F85", 4395, "petrol", 575, (2015, 2018)),
+                     _e("X5 M 4.4 V8 F95", 4395, "petrol", 600, (2020, 2023))),
+                    (_e("X5 M Competition 4.4 V8", 4395, "petrol", 625, (2020, 2027)),)), ("e70", "f15", "g05")),
+    ("suv",), "suv", x=True,
+)
+
+X6 = _bmw_model(
+    "X6", "x6", ("x6",),
+    (
+        _gen("e71", "E71", (2008, 2014), ("e71", "e72"), facelift=2012, engines=(
+            _bx("30d", 2993, 245, (2008, 2014)), _bx("35d", 2993, 286, (2008, 2010)),
+            _bx("40d", 2993, 306, (2010, 2014)), _bx("35i", 2979, 306, (2008, 2014)),
+            _bx("50i", 4395, 407, (2008, 2014)),
+            _e("ActiveHybrid X6", 4395, "hybrid", 485, (2010, 2011), ("activehybrid x6", "active hybrid x6")))),
+        _gen("f16", "F16", (2014, 2019), ("f16", "f86"), engines=(
+            _bx("30d", 2993, 258, (2014, 2019)), _bx("40d", 2993, 313, (2014, 2019)),
+            _bx("35i", 2979, 306, (2014, 2019)), _bx("50i", 4395, 450, (2014, 2019)))),
+        _gen("g06", "G06", (2019, 2027), ("g06", "f96"), facelift=2023, engines=(
+            _bx("30d", 2993, 298, (2019, 2027)), _bx("40d", 2993, 352, (2019, 2023)),
+            _bx("40i", 2998, 381, (2019, 2027)))),
+    ),
+    (
+        _m_perf("M50d", (_e("M50d 3.0 Tri-Turbo", 2993, "diesel", 381, (2012, 2019)),
+                         _e("M50d 3.0 Quad-Turbo", 2993, "diesel", 400, (2019, 2020))), ("e71", "f16", "g06")),
+        _m_perf("M50i", (_e("M50i 4.4 V8", 4395, "petrol", 530, (2020, 2023)),), ("g06",)),
+        _m_perf("M60i", (_e("M60i 4.4 V8", 4395, "hybrid", 530, (2023, 2027)),), ("g06",)),
+    ) + _x_m("X6", ((_e("X6 M 4.4 V8 E71", 4395, "petrol", 555, (2009, 2014)),
+                     _e("X6 M 4.4 V8 F86", 4395, "petrol", 575, (2015, 2019)),
+                     _e("X6 M 4.4 V8 F96", 4395, "petrol", 600, (2020, 2023))),
+                    (_e("X6 M Competition 4.4 V8", 4395, "petrol", 625, (2020, 2027)),)), ("e71", "f16", "g06")),
+    ("suv", "coupe"), "suv", x=True,
+)
+
+X7 = _bmw_model(
+    "X7", "x7", ("x7",),
+    (_gen("g07", "G07", (2019, 2027), ("g07",), facelift=2022, engines=(
+        _bx("30d", 2993, 298, (2019, 2022)), _bx("40d", 2993, 352, (2019, 2027)),
+        _bx("40i", 2998, 381, (2019, 2027)))),),
+    (
+        _m_perf("M50d", (_e("M50d 3.0 Quad-Turbo", 2993, "diesel", 400, (2019, 2020)),), ("g07",)),
+        _m_perf("M50i", (_e("M50i 4.4 V8", 4395, "petrol", 530, (2020, 2022)),), ("g07",)),
+        _m_perf("M60i", (_e("M60i 4.4 V8", 4395, "hybrid", 530, (2022, 2027)),), ("g07",)),
+    ),
+    ("suv",), "suv", x=True,
+)
+
+XM = _bmw_model(
+    "XM", "xm", ("xm", "bmw xm"),
+    (_gen("g09", "G09", (2023, 2027), ("g09",), engines=(
+        _e("XM 4.4 V8 Hybrid", 4395, "plugin-hybrid", 653, (2023, 2027)),)),),
+    (_perf("XM Label Red", "label-red", ("label red", "xm label red", "xm label"), "super",
+           (_e("XM Label Red 4.4 V8 Hybrid", 4395, "plugin-hybrid", 748, (2023, 2027)),)),),
+    ("suv",), "suv",
+)
+
+# ── BMW i (electric / plug-in) ────────────────────────────────────────────────
+
+I3 = _bmw_model(
+    "i3", "i3", ("i3", "bmw i3"),
+    (_gen("i01", "I01", (2013, 2022), ("i01",), facelift=2018, engines=(
+        _ev("i3 60Ah", 170, (2013, 2016), ("60ah", "60 ah", "22kwh", "22 kwh")),
+        _ev("i3 94Ah", 170, (2016, 2018), ("94ah", "94 ah", "33kwh", "33 kwh")),
+        _ev("i3 120Ah", 170, (2018, 2022), ("120ah", "120 ah", "42kwh", "42 kwh")),
+        _e("i3 Range Extender", 647, "plugin-hybrid", 170, (2013, 2018),
+           ("range extender", "rex", "i3 rex", "i3 range extender")))),),
+    (
+        _std("i3s", "i3s", ("i3s", "i3 s"), tier=3, performance="warm"),
+        _std("Standard", "standard", ("standard", "atelier"), tier=2),
+        _std("Loft", "loft", ("loft",), tier=3),
+        _std("Lodge", "lodge", ("lodge",), tier=3),
+        _std("Suite", "suite", ("suite",), tier=3),
+    ),
+    ("hatchback",), "supermini",
+)
+
+I4 = _bmw_model(
+    "i4", "i4", ("i4", "bmw i4"),
+    (_gen("g26", "G26", (2021, 2027), ("g26",), facelift=2024, engines=(
+        _ev("eDrive35", 286, (2022, 2027), ("edrive35", "edrive 35")),
+        _ev("eDrive40", 340, (2021, 2027), ("edrive40", "edrive 40")),
+        _ev("xDrive40", 401, (2024, 2027), ("xdrive40", "xdrive 40")))),),
+    (_perf("M50", "m50", ("m50", "i4 m50", "m50 xdrive"), "hot", (_ev("i4 M50", 544, (2021, 2024)),)),
+     _perf("M60", "m60", ("m60", "i4 m60", "m60 xdrive"), "hot", (_ev("i4 M60", 601, (2024, 2027)),))),
+    ("hatchback",), "exec",
+)
+
+I5 = _bmw_model(
+    "i5", "i5", ("i5", "bmw i5"),
+    (_gen("g60", "G60", (2023, 2027), ("g60", "g61"), engines=(
+        _ev("eDrive40", 340, (2023, 2027), ("edrive40", "edrive 40")),
+        _ev("xDrive40", 394, (2024, 2027), ("xdrive40", "xdrive 40")))),),
+    (_perf("M60", "m60", ("m60", "i5 m60", "m60 xdrive"), "hot", (_ev("i5 M60", 601, (2023, 2027)),)),),
+    ("saloon", "estate"), "exec",
+)
+
+I7 = _bmw_model(
+    "i7", "i7", ("i7", "bmw i7"),
+    (_gen("g70", "G70", (2022, 2027), ("g70",), engines=(
+        _ev("xDrive60", 544, (2022, 2027), ("xdrive60", "xdrive 60")),
+        _ev("eDrive50", 455, (2023, 2027), ("edrive50", "edrive 50")))),),
+    (_perf("M70", "m70", ("m70", "i7 m70", "m70 xdrive"), "super", (_ev("i7 M70", 660, (2023, 2027)),)),),
+    ("saloon",), "luxury",
+)
+
+I8 = _bmw_model(
+    "i8", "i8", ("i8", "bmw i8"),
+    (_gen("i12", "I12", (2014, 2020), ("i12", "i15"), facelift=2018, engines=(
+        _e("i8 1.5 Hybrid", 1499, "plugin-hybrid", 362, (2014, 2020)),)),),
+    (), ("coupe", "convertible"), "sports",
+)
+
+IX = _bmw_model(
+    "iX", "ix", ("ix", "bmw ix"),
+    (_gen("i20", "I20", (2021, 2027), ("i20",), facelift=2025, engines=(
+        _ev("xDrive40", 326, (2021, 2025), ("xdrive40", "xdrive 40")),
+        _ev("xDrive45", 408, (2025, 2027), ("xdrive45", "xdrive 45")),
+        _ev("xDrive50", 523, (2021, 2025), ("xdrive50", "xdrive 50")),
+        _ev("xDrive60", 544, (2025, 2027), ("xdrive60", "xdrive 60")))),),
+    (_perf("M60", "m60", ("m60", "ix m60"), "hot", (_ev("iX M60", 619, (2022, 2025)),)),
+     _perf("M70", "m70", ("m70", "ix m70"), "hot", (_ev("iX M70", 659, (2025, 2027)),))),
+    ("suv",), "suv",
+)
+
+IX1 = _bmw_model(
+    "iX1", "ix1", ("ix1", "bmw ix1"),
+    (_gen("u11", "U11", (2022, 2027), ("u11",), engines=(
+        _ev("eDrive20", 204, (2023, 2027), ("edrive20", "edrive 20")),
+        _ev("xDrive30", 313, (2022, 2027), ("xdrive30", "xdrive 30")))),),
+    (), ("suv",), "suv", x=True,
+)
+
+IX2 = _bmw_model(
+    "iX2", "ix2", ("ix2", "bmw ix2"),
+    (_gen("u10", "U10", (2024, 2027), ("u10",), engines=(
+        _ev("eDrive20", 204, (2024, 2027), ("edrive20", "edrive 20")),
+        _ev("xDrive30", 313, (2024, 2027), ("xdrive30", "xdrive 30")))),),
+    (), ("suv",), "suv",
+)
+
+IX3 = _bmw_model(
+    "iX3", "ix3", ("ix3", "bmw ix3"),
+    (
+        _gen("g08", "G08", (2021, 2025), ("g08",), facelift=2022, engines=(_ev("iX3 286", 286, (2021, 2025)),)),
+        _gen("na5", "NA5", (2025, 2027), ("na5",), ("neue klasse",), engines=(
+            _ev("iX3 50 xDrive", 469, (2025, 2027), ("50 xdrive",)),)),
+    ),
+    (), ("suv",), "suv", x=True,
+)
+
+BMW_MODELS = (
+    ONE_SERIES, TWO_SERIES, TWO_SERIES_ACTIVE_TOURER, TWO_SERIES_GRAN_TOURER, TWO_SERIES_GRAN_COUPE,
+    THREE_SERIES, THREE_SERIES_GT, FOUR_SERIES, FIVE_SERIES, FIVE_SERIES_GT, SIX_SERIES, SIX_SERIES_GT,
+    SEVEN_SERIES, EIGHT_SERIES, Z3, Z4, Z8, X1, X2, X3, X4, X5, X6, X7, XM,
+    I3, I4, I5, I7, I8, IX, IX1, IX2, IX3,
+)

@@ -124,8 +124,8 @@ TY_EXCEL = T("Excel", "excel", tier=3)
 TY_DESIGN = T("Design", "design", tier=3)
 TY_DYNAMIC = T("Dynamic", "dynamic", tier=3)
 TY_GR_SPORT = T("GR Sport", "gr-sport", "gr sport", "grsport", tier=4)
-TY_BUSINESS = T("Business Edition", "business-edition", "business edition", "business edition plus", tier=2)
-TY_PREMIERE = T("Premiere Edition", "premiere-edition", "premiere edition", "launch edition", tier=3)
+TY_BUSINESS = T("Business Edition", "business-edition", "business edition", tier=2, excludes=("business edition plus",))
+TY_PREMIERE = T("Premiere Edition", "premiere-edition", "premiere edition", tier=3)
 TY_INVINCIBLE = T("Invincible", "invincible", tier=3, excludes=("invincible x",))
 TY_ORANGE = T("Orange Edition", "orange-edition", "orange edition", tier=3)
 TY_EXCLUSIVE = T("Exclusive", "exclusive", tier=3)
@@ -871,7 +871,7 @@ HO_SE_PLUS = T("SE Plus", "se-plus", "se plus", "se+", tier=2)
 HO_ES = T("ES", "es", tier=3, excludes=("es-t", "es gt", "es plus"))
 HO_ES_T = T("ES-T", "es-t", "es gt", "es plus", tier=3)
 HO_EX = T("EX", "ex", tier=3, excludes=("ex plus", "ex gt", "ex sport"))
-HO_EX_PLUS = T("EX Plus", "ex-plus", "ex plus", "ex gt", tier=3)
+HO_EX_PLUS = T("EX Plus", "ex-plus", "ex plus", tier=3)
 HO_SPORT = T("Sport", "sport", tier=4, excludes=("sport plus", "sport line", "type r", "type-r"))
 HO_SPORT_PLUS = T("Sport Plus", "sport-plus", "sport plus", "sport+", tier=4)
 HO_SR = T("SR", "sr", tier=3)
@@ -1523,7 +1523,7 @@ MZ_TS = T("TS", "ts", tier=1, excludes=("ts2",))
 MZ_TS2 = T("TS2", "ts2", tier=2)
 MZ_S = T("S", "s", tier=1)
 MZ_SE = T("SE", "se", tier=2, excludes=("se-l", "se l", "sel"))
-MZ_SEL = T("SE-L", "se-l", "se l", "sel", "se-l nav", "se-l lux", "se-l nav+", tier=3)
+MZ_SEL = T("SE-L", "se-l", "se l", "sel", "se-l nav", "se-l nav+", tier=3, excludes=("se-l lux", "sel lux"))
 MZ_SPORT = T("Sport", "sport", tier=3, excludes=("gt sport", "gt-sport", "sport nav", "sport lux", "sport black",
                                                  "sport tech", "sport venture"))
 MZ_SPORT_NAV = T("Sport Nav", "sport-nav", "sport nav", "sport nav+", "sport nav plus", "sport lux", tier=3)
@@ -1584,8 +1584,8 @@ MAZDA3 = M(
             engines=(E("2.0 Skyactiv-G 122", 1998, "petrol", 122), E("2.0 Skyactiv-X 180", 1998, "petrol", 180, "skyactiv-x"),
                      E("2.0 e-Skyactiv-X 186", 1998, "petrol", 186, "e-skyactiv x"), E("2.5 e-Skyactiv-G 140", 2488, "petrol", 140),
                      E("1.8 Skyactiv-D", 1759, "diesel", 116)))),
-    trims=MZ_LADDER + (MZ_AGILE, MZ_EXCLUSIVE, MZ_HOMURA_PLUS, MZ_ICON, T("Tamura II", "tamura-ii", tier=2) if False else MZ_TAKAMI,
-                       T("Sport Lux", "sport-lux", tier=3) if False else T("Kanjo", "kanjo", tier=3),
+    trims=MZ_LADDER + (MZ_AGILE, MZ_EXCLUSIVE, MZ_HOMURA_PLUS, MZ_ICON, MZ_TAKAMI,
+                       T("Kanjo", "kanjo", tier=3),
                        T("Carbon Edition", "carbon-edition", "carbon edition", tier=3), T("Fastback", "fastback", tier=2),
                        P("MPS", "mps", "mps", "mazdaspeed", "mazdaspeed3", "mazdaspeed 3", gens=("bk", "bl"),
                          engines=(replace(_MPS3[0], years=(2006, 2009)), replace(_MPS3[0], label="2.3 MZR DISI Turbo BL",
@@ -1623,11 +1623,10 @@ MX5 = M(
           G("nd", "ND (Mk4)", (2015, 2026), *mk(4, "nd", "nd2", "rf", "mx-5 rf"), fl=2024,
             engines=(E("1.5 Skyactiv-G", 1496, "petrol", 131), E("2.0 Skyactiv-G 160", 1998, "petrol", 160),
                      E("2.0 Skyactiv-G 184", 1998, "petrol", 184, years=(2018, 2026))))),
-    trims=MZ_LADDER + (MZ_ICON, MZ_EXCLUSIVE, MZ_HOMURA_PLUS, T("SE-L Nav", "se-l-nav-mx5", "se-l nav", tier=3) if False else
-                       T("Sport Tech", "sport-tech", "sport tech", "sport tech nav", tier=3),
+    trims=MZ_LADDER + (MZ_ICON, MZ_EXCLUSIVE, MZ_HOMURA_PLUS, T("Sport Tech", "sport-tech", "sport tech", "sport tech nav", tier=3),
                        T("Arashi", "arashi", tier=3), T("Kizuna", "kizuna", tier=3), T("Kazari", "kazari", tier=3),
                        T("Phoenix", "phoenix", tier=3), T("Monaco", "monaco", tier=3), T("Isola", "isola", tier=3),
-                       T("Icon", "icon-nb", "le mans", tier=3) if False else T("Le Mans", "le-mans", "le mans", tier=3),
+                       T("Le Mans", "le-mans", "le mans", tier=3),
                        T("Miyako", "miyako", tier=3), T("Z-Sport", "z-sport", "z sport", tier=3), T("Sakura", "sakura", tier=3),
                        T("Niseko", "niseko", tier=3), T("Indiana", "indiana", tier=3), T("Harumi", "harumi", tier=3),
                        T("Roadster Coupe", "roadster-coupe", "roadster coupe", "powered hardtop", tier=3, gens=("nc",)),
@@ -1692,7 +1691,7 @@ CX60 = M("CX-60", "cx-60", ("cx-60", "cx60", "cx 60"), "suv", SUV,
          gens=(G("kh", "KH", (2022, 2026), *mk(1), engines=(E("2.5 e-Skyactiv PHEV", 2488, "plugin-hybrid", 327, "phev"),
                                                             E("3.3 e-Skyactiv D 200", 3283, "diesel", 200),
                                                             E("3.3 e-Skyactiv D 254", 3283, "diesel", 254))),),
-         trims=(MZ_EXCL, MZ_HOMURA, MZ_TAKUMI, T("Exclusive-Line", "exclusive-line", tier=2) if False else MZ_PRIME,
+         trims=(MZ_EXCL, MZ_HOMURA, MZ_TAKUMI, MZ_PRIME,
                 T("Homura Plus", "homura-plus", "homura plus", tier=3)))
 
 CX80 = M("CX-80", "cx-80", ("cx-80", "cx80", "cx 80"), "suv", SUV,
@@ -1712,7 +1711,7 @@ MX30 = M("MX-30", "mx-30", ("mx-30", "mx30", "mx 30"), "suv", SUV,
 MAZDA5 = M("Mazda5", "mazda5", ("mazda5", "mazda 5", "mazda-5", "premacy"), "mpv", MPV,
            gens=(G("cp", "Premacy (CP)", (1999, 2005), "cp"), G("cr", "CR", (2005, 2010), "cr", fl=2008),
                  G("cw", "CW", (2010, 2015), "cw")),
-           trims=MZ_LADDER + (T("Venture", "venture-5", "venture edition 5", tier=3) if False else T("Activematic", "activematic"),))
+           trims=MZ_LADDER)
 
 MAZDA323 = M("323", "323", ("323", "323f", "familia"), "small-family", ("hatchback", "saloon", "estate"),
              gens=(G("bj", "BJ", (1998, 2003), "bj"), G("ba", "BA", (1994, 1998), "ba")),
@@ -1720,7 +1719,7 @@ MAZDA323 = M("323", "323", ("323", "323f", "familia"), "small-family", ("hatchba
 
 MAZDA626 = M("626", "626", ("626",), "family", ("saloon", "hatchback", "estate"),
              gens=(G("gf", "GF/GW", (1997, 2002), "gf", "gw"), G("ge", "GE", (1992, 1997), "ge")),
-             trims=(MZ_TS, MZ_TS2, T("GSi", "gsi", tier=3), T("Sport", "sport", tier=3), T("Execellence", "excellence", tier=3)))
+             trims=(MZ_TS, MZ_TS2, T("GSi", "gsi", tier=3), T("Sport", "sport", tier=3), T("Excellence", "excellence", tier=3)))
 
 MAZDA121 = M("121", "121", ("121",), "supermini", HATCH,
              gens=(G("dw", "DW", (1996, 2003), "dw"),), trims=(T("Studio", "studio"), T("Cruise", "cruise"), T("LXi", "lxi")))
@@ -1735,7 +1734,7 @@ BT50 = M("BT-50", "bt-50", ("bt-50", "bt50", "bt 50"), "van", PICKUP,
 
 MZ_BONGO = M("Bongo", "bongo", ("bongo", "bongo friendee", "friendee"), "mpv", MPV,
              gens=(G("sg", "Friendee (SG)", (1995, 2005), "sg", "sgl5", "sgle", "sgl3", "sgew"),),
-             trims=(T("Auto Free Top", "auto-free-top", "auto free top", "afT", "aft", "elevating roof", tier=3),
+             trims=(T("Auto Free Top", "auto-free-top", "auto free top", "aft", "elevating roof", tier=3),
                     T("City Runner", "city-runner", "city runner", tier=2), T("Aero", "aero", tier=3),
                     T("Hi-Roof", "hi-roof", "high roof", tier=2), T("RS-V", "rs-v", tier=3)))
 
@@ -1749,3 +1748,507 @@ MAZDA = Make("Mazda", "mazda", aliases=("mazda",), models=(
     MAZDA2, MAZDA3, MAZDA6, MX5, RX7, RX8, CX3, CX30, CX5, CX60, CX80, CX7, MX30, MAZDA5, MAZDA323, MAZDA626,
     MAZDA121, TRIBUTE, BT50, MZ_BONGO, MX3, XEDOS,
 ))
+
+# =====================================================================================
+# MITSUBISHI
+# =====================================================================================
+
+MI_GS = tuple(T(f"GS{n}", f"gs{n}", tier=min(n, 3)) for n in range(1, 5))
+MI_GX = tuple(T(f"GX{n}", f"gx{n}", tier=min(n, 3)) for n in range(1, 6))
+MI_EQUIPPE = T("Equippe", "equippe", tier=1)
+MI_ELEGANCE = T("Elegance", "elegance", tier=3)
+MI_JURO = T("Juro", "juro", tier=2)
+MI_WARRIOR = T("Warrior", "warrior", tier=3)
+MI_DESIGN = T("Design", "design", tier=3)
+MI_EXCEED = T("Exceed", "exceed", tier=3)
+MI_DYNAMIC = T("Dynamic", "dynamic", tier=3)
+MI_COMMON = (MI_EQUIPPE, MI_ELEGANCE, MI_JURO, MI_DESIGN, MI_EXCEED, MI_DYNAMIC) + MI_GS
+
+_4G63 = "4g63"
+_EVO_EXCL = ("fq", "mr", "tme", "makinen", "fq-300", "fq-320", "fq-330", "fq-340", "fq-360", "fq-400", "fq-440")
+
+
+def _evo(num: int, slug_suffix: str, gen: str, ps: int, years: tuple[int, int], *extra: str,
+         excludes: tuple[str, ...] = _EVO_EXCL) -> Trim:
+    r = _ROMAN[num]
+    aliases = (f"evo {r}", f"evo {num}", f"evolution {r}", f"evolution {num}", f"lancer evolution {r}", *extra)
+    return P(f"Evo {r.upper()}", f"evo-{slug_suffix}", *aliases, perf="super", gens=(gen,), excludes=excludes,
+             years=years, engines=(E(f"2.0 4G63T Evo {r.upper()}", 1997, "petrol", ps, _4G63, "4g63t", years=years),))
+
+
+def _fq(power: int, gens: tuple[str, ...], engines: tuple[Engine, ...], *extra: str) -> Trim:
+    return P(f"FQ-{power}", f"fq-{power}", f"fq-{power}", f"fq {power}", f"fq{power}", *extra, perf="super",
+             gens=gens, engines=engines)
+
+
+LANCER = M(
+    "Lancer", "lancer", ("lancer", "evo", "evolution", "lancer evolution", "lancer evo"), "small-family",
+    ("saloon", "estate", "hatchback"),
+    gens=(
+        G("cb", "CB (Evo I-III)", (1992, 1996), "cb", "cd9a", "ce9a", "evo 1", "evo 2", "evo 3"),
+        G("cn-cp", "CN/CP (Evo IV-VI)", (1996, 2001), "cn9a", "cp9a", "ck", "cn", "cp"),
+        G("ct", "CS/CT (Evo VII-IX)", (2001, 2008), "ct9a", "ct9w", "cs", "ct"),
+        G("cz", "CY/CZ (Evo X)", (2008, 2016), "cz4a", "cy", "cz", "sportback"),
+    ),
+    trims=MI_COMMON + (
+        T("Sport", "sport", tier=2), T("GLX", "glx", tier=2),
+        _evo(4, "iv", "cn-cp", 280, (1996, 1998), "cn9a"),
+        _evo(5, "v", "cn-cp", 280, (1998, 1999)),
+        _evo(6, "vi", "cn-cp", 280, (1999, 2001), excludes=_EVO_EXCL + ("6.5", "evo 6.5")),
+        P("Evo VI TME", "evo-vi-tme", "evo vi tme", "evo 6 tme", "tme", "tommi makinen", "makinen", "evo 6.5",
+          "evolution 6.5", "rs2", perf="super", gens=("cn-cp",),
+          engines=(E("2.0 4G63T TME", 1997, "petrol", 280, _4G63, years=(2000, 2001)),)),
+        _evo(7, "vii", "ct", 280, (2001, 2003), "ct9a"),
+        _evo(8, "viii", "ct", 265, (2003, 2005), "260"),
+        P("Evo VIII MR", "evo-viii-mr", "evo viii mr", "evo 8 mr", "evo8 mr", "evolution viii mr", perf="super", gens=("ct",),
+          excludes=("fq",), engines=(E("2.0 4G63T Evo VIII MR", 1997, "petrol", 280, _4G63, years=(2004, 2005)),)),
+        _evo(9, "ix", "ct", 280, (2005, 2008)),
+        P("Evo IX MR", "evo-ix-mr", "evo ix mr", "evo 9 mr", "evo9 mr", "evolution ix mr", perf="super", gens=("ct",),
+          excludes=("fq",), engines=(E("2.0 4G63T Evo IX MR", 1997, "petrol", 280, _4G63, years=(2006, 2008)),)),
+        _evo(10, "x", "cz", 295, (2008, 2016), "gsr", "sst", "4b11t"),
+        _fq(300, ("ct", "cz"), (E("2.0 4G63T FQ-300", 1997, "petrol", 305, _4G63, years=(2003, 2008)),
+                                E("2.0 4B11T FQ-300", 1998, "petrol", 295, "4b11t", years=(2008, 2014)))),
+        _fq(320, ("ct",), (E("2.0 4G63T FQ-320", 1997, "petrol", 325, _4G63, years=(2004, 2008)),)),
+        _fq(330, ("ct", "cz"), (E("2.0 4G63T FQ-330", 1997, "petrol", 330, _4G63, years=(2003, 2005)),
+                                E("2.0 4B11T FQ-330", 1998, "petrol", 329, "4b11t", years=(2008, 2014)))),
+        _fq(340, ("ct",), (E("2.0 4G63T FQ-340", 1997, "petrol", 345, _4G63, years=(2005, 2008)),)),
+        _fq(360, ("ct", "cz"), (E("2.0 4G63T FQ-360", 1997, "petrol", 366, _4G63, years=(2006, 2008)),
+                                E("2.0 4B11T FQ-360", 1998, "petrol", 359, "4b11t", years=(2008, 2014)))),
+        _fq(400, ("ct", "cz"), (E("2.0 4G63T FQ-400", 1997, "petrol", 405, _4G63, years=(2005, 2005)),
+                                E("2.0 4B11T FQ-400", 1998, "petrol", 403, "4b11t", years=(2009, 2014)))),
+        _fq(440, ("cz",), (E("2.0 4B11T FQ-440 MR", 1998, "petrol", 440, "4b11t", years=(2015, 2016)),), "final edition"),
+        P("Ralliart", "ralliart", "ralliart", gens=("cz",),
+          excludes=("evo", "evolution"), engines=(E("2.0 4B11T Ralliart", 1998, "petrol", 240, "4b11t", years=(2009, 2011)),)),
+    ),
+)
+
+COLT = M(
+    "Colt", "colt", ("colt",), "supermini", ("hatchback", "convertible"),
+    gens=(G("cj0", "CJ0", (1996, 2003), "cj0", "cj"), G("z30", "Z30", (2004, 2012), "z30", "cz30", fl=2008,
+            engines=(E("1.1", 1124, "petrol", 75), E("1.3", 1332, "petrol", 95), E("1.5", 1499, "petrol", 109),
+                     E("1.5 DI-D", 1493, "diesel", 95, "di-d", "did"), E("1.5 Turbo", 1468, "petrol", 150)))),
+    trims=MI_COMMON + (T("CZ1", "cz1", tier=1), T("CZ2", "cz2", tier=2), T("CZ3", "cz3", tier=3), T("CZC", "czc", "cabriolet", tier=3),
+                       T("Blue", "blue", tier=2), T("Cleartec", "cleartec", tier=2), T("Shogun", "shogun-colt", "shogun edition", tier=2),
+                       T("Mirage", "mirage", tier=2), T("Diamond", "diamond", tier=2),
+                       P("CZT", "czt", "czt", "cz-t", "turbo", gens=("z30",), excludes=("ralliart",),
+                         engines=(E("1.5 Turbo CZT", 1468, "petrol", 150, "4g15t", years=(2005, 2008)),)),
+                       P("Ralliart", "ralliart", "ralliart", "ralliart version r", gens=("z30",),
+                         engines=(E("1.5 Turbo Ralliart", 1468, "petrol", 150, "4g15t", years=(2008, 2012)),))),
+)
+
+OUTLANDER = M(
+    "Outlander", "outlander", ("outlander", "outlander phev", "airtrek"), "suv", SUV,
+    gens=(G("cu", "Mk1 (CU)", (2003, 2006), *mk(1, "cu"), engines=(E("2.0", 1997, "petrol", 136), E("2.4", 2378, "petrol", 160))),
+          G("cw", "Mk2 (CW)", (2007, 2012), *mk(2, "cw"), fl=2010,
+            engines=(E("2.0 DI-D", 1968, "diesel", 140, "di-d"), E("2.2 DI-D", 2179, "diesel", 177, "di-d"))),
+          G("gf", "Mk3 (GF/GG)", (2013, 2021), *mk(3, "gf", "gg", "phev"), fl=2016,
+            engines=(E("2.2 DI-D", 2268, "diesel", 150, "di-d"), E("2.0 PHEV", 1998, "plugin-hybrid", 203, "phev", "plug-in"),
+                     E("2.4 PHEV", 2360, "plugin-hybrid", 224, "phev", years=(2019, 2021)))),
+          G("gn", "Mk4 (GN)", (2024, 2026), *mk(4, "gn"), engines=(E("2.4 PHEV", 2360, "plugin-hybrid", 302, "phev"),))),
+    trims=MI_COMMON + MI_GX + (T("GX3h", "gx3h", "gx3h+", tier=2), T("GX4h", "gx4h", "gx4hs", tier=3), T("GX5h", "gx5h", tier=3),
+                               T("4h", "4h", tier=3), T("4hs", "4hs", tier=3), T("5h", "5h", tier=3), T("3h", "3h", tier=2),
+                               T("Elite", "elite", tier=3), T("Warrior", "warrior", tier=3), T("Kiero", "kiero", tier=2),
+                               T("Juro", "juro-o", "juro+", tier=2), T("Commercial", "commercial", tier=1),
+                               T("Ralliart", "ralliart", tier=4)),
+)
+
+ASX = M("ASX", "asx", ("asx",), "suv", SUV,
+        gens=(G("ga", "Mk1 (GA)", (2010, 2021), *mk(1, "ga"), fl=2017,
+                engines=(E("1.6", 1590, "petrol", 117), E("1.8 DI-D", 1798, "diesel", 150, "di-d"), E("2.2 DI-D", 2268, "diesel", 150))),
+              G("mk2", "Mk2", (2023, 2026), *mk(2), engines=(E("1.3 MHEV", 1333, "petrol", 158), E("1.6 HEV", 1598, "hybrid", 143)))),
+        trims=MI_COMMON + MI_GX[:4] + (T("Zc", "zc", tier=2), T("ZC-H", "zc-h", tier=3), T("3", "three", "asx 3", tier=2),
+                                       T("4", "four", "asx 4", tier=3), T("First Edition", "first-edition", "first edition", tier=3),
+                                       T("Kiero", "kiero", tier=2), T("Black Edition", "black-edition", "black edition", tier=3)))
+
+SHOGUN = M(
+    "Shogun", "shogun", ("shogun", "pajero"), "suv", SUV,
+    gens=(G("v20", "Mk2 (V20)", (1991, 1999), *mk(2, "v20", "v24", "v26")),
+          G("v60", "Mk3 (V60)", (2000, 2006), *mk(3, "v60", "v68", "v65"), fl=2003,
+            engines=(E("3.2 DI-D", 3200, "diesel", 160, "di-d"), E("3.5 V6", 3497, "petrol", 202))),
+          G("v80", "Mk4 (V80)", (2007, 2018), *mk(4, "v80", "v90"), fl=2012,
+            engines=(E("3.2 DI-D", 3200, "diesel", 200, "di-d"),))),
+    trims=(T("GLX", "glx", tier=1), T("GLS", "gls", tier=2), T("Equippe", "equippe", tier=1), T("Elegance", "elegance", tier=3),
+           T("Classic", "classic", tier=1), T("Warrior", "warrior", tier=3), T("Animal", "animal", tier=3),
+           T("Diamond", "diamond", tier=3), T("SG2", "sg2", tier=2), T("SG3", "sg3", tier=3), T("SG4", "sg4", tier=3),
+           T("Invite", "invite", tier=2), T("Commercial", "commercial", tier=1), T("LWB", "lwb", tier=2), T("SWB", "swb", tier=2)),
+    excludes=("shogun sport", "shogun pinin", "pajero sport", "pajero pinin", "pajero io", "pajero mini"),
+)
+
+SHOGUN_SPORT = M("Shogun Sport", "shogun-sport", ("shogun sport", "pajero sport", "challenger"), "suv", SUV,
+                 gens=(G("k90", "Mk1 (K90)", (1998, 2008), *mk(1, "k90", "k94")), G("qe", "Mk3 (QE)", (2018, 2020), *mk(3, "qe"))),
+                 trims=(T("Equippe", "equippe", tier=1), T("Warrior", "warrior", tier=3), T("Elegance", "elegance", tier=3),
+                        T("3", "three", "shogun sport 3", tier=2), T("4", "four", "shogun sport 4", tier=3)))
+
+SHOGUN_PININ = M("Shogun Pinin", "shogun-pinin", ("shogun pinin", "pajero pinin", "pinin", "pajero io"), "suv", SUV,
+                 gens=(G("h60", "H60", (2000, 2007), "h60", "h66", "h77"),),
+                 trims=(T("Equippe", "equippe", tier=1), T("Elegance", "elegance", tier=3), T("Classic", "classic", tier=1)))
+
+L200 = M(
+    "L200", "l200", ("l200", "l 200", "l-200", "triton", "strakar"), "van", PICKUP,
+    gens=(G("k74", "Mk3 (K74)", (1996, 2006), *mk(3, "k74", "k64", "k34"), fl=2001,
+            engines=(E("2.5 TD", 2477, "diesel", 115, "4d56"),)),
+          G("kb4", "Mk4 (KB4)", (2006, 2015), *mk(4, "kb4", "kb"), fl=2010,
+            engines=(E("2.5 DI-D 136", 2477, "diesel", 136, "di-d"), E("2.5 DI-D 178", 2477, "diesel", 178, "di-d"))),
+          G("kl", "Mk5 (KK/KL)", (2015, 2024), *mk(5, "kl", "kk", "series 5", "series 6"), fl=2019,
+            engines=(E("2.4 DI-D 154", 2442, "diesel", 154, "di-d"), E("2.4 DI-D 181", 2442, "diesel", 181, "di-d"),
+                     E("2.2 DI-D 150", 2268, "diesel", 150, years=(2019, 2024)))),
+          G("mk6", "Mk6", (2024, 2026), *mk(6), engines=(E("2.4 DI-D 204", 2442, "diesel", 204, "di-d"),))),
+    trims=(T("4Life", "4life", "4 life", tier=1), T("4Work", "4work", "4 work", tier=1), T("Titan", "titan", tier=2),
+           T("Trojan", "trojan", tier=2), T("Warrior", "warrior", tier=3), T("Animal", "animal", tier=3),
+           T("Barbarian", "barbarian", tier=3, excludes=("barbarian x", "barbarian sva")),
+           T("Barbarian X", "barbarian-x", "barbarian x", tier=3), T("Barbarian SVP", "barbarian-svp", "svp", "barbarian svp", tier=4),
+           T("Challenger", "challenger", tier=3), T("Desert Warrior", "desert-warrior", "desert warrior", tier=3),
+           T("Raging Bull", "raging-bull", "raging bull", tier=3), T("Club Cab", "club-cab", "club cab", tier=1),
+           T("Double Cab", "double-cab", "double cab", "d/cab", tier=2), T("Single Cab", "single-cab", "single cab", tier=1),
+           T("Magnum", "magnum", tier=2), T("Outdoor", "outdoor", tier=2), T("Elegance", "elegance", tier=3),
+           T("Equippe", "equippe", tier=2), T("Endeavour", "endeavour", tier=3), T("Walkinshaw", "walkinshaw", tier=4)),
+)
+
+MIRAGE = M("Mirage", "mirage", ("mirage", "space star"), "city", HATCH,
+           gens=(G("a03a", "Mk6 (A03A)", (2013, 2024), *mk(6, "a03a", "a05a"), fl=2016,
+                   engines=(E("1.0", 999, "petrol", 71), E("1.2", 1193, "petrol", 80))),
+                 G("cj", "Space Star (1998)", (1998, 2005), "space star dg")),
+           trims=MI_COMMON + (T("1", "one", "space star 1", tier=1), T("2", "two", "space star 2", tier=2),
+                              T("3", "three", "space star 3", tier=3), T("Juro Plus", "juro-plus", tier=2),
+                              T("Black Edition", "black-edition", tier=3), T("Challenge", "challenge", tier=2),
+                              T("Instyle", "instyle", tier=3), T("Verve", "verve", tier=3)))
+
+ECLIPSE_CROSS = M("Eclipse Cross", "eclipse-cross", ("eclipse cross", "eclipsecross"), "suv", SUV,
+                  gens=(G("gk", "Mk1 (GK/GL)", (2018, 2026), *mk(1, "gk", "gl"), fl=2021,
+                          engines=(E("1.5 Turbo", 1499, "petrol", 163), E("2.4 PHEV", 2360, "plugin-hybrid", 188, "phev"))),),
+                  trims=MI_COMMON + (T("2", "two", "eclipse cross 2", tier=1), T("3", "three", "eclipse cross 3", tier=2),
+                                     T("4", "four", "eclipse cross 4", tier=3), T("First Edition", "first-edition", tier=3)))
+
+ECLIPSE = M("Eclipse", "eclipse", ("eclipse",), "sports", COUPE, gens=(G("d30", "D30", (1995, 1999), "d30", "2g"),),
+            trims=(T("GS", "gs", tier=2), P("GSX", "gsx", "gsx", "gs-t", gens=("d30",),
+                                         engines=(E("2.0 4G63T", 1997, "petrol", 210, _4G63),))),
+            excludes=("eclipse cross",))
+
+I_MIEV = M("i-MiEV", "i-miev", ("i-miev", "imiev", "i miev"), "city", HATCH,
+           gens=(G("ha3", "HA3", (2011, 2017), "ha3", engines=(E("Electric", None, "electric", 67),)),), trims=(T("i-MiEV", "base"),))
+
+CARISMA = M("Carisma", "carisma", ("carisma",), "family", ("hatchback", "saloon"),
+            gens=(G("da", "DA", (1995, 2004), "da", fl=1999),),
+            trims=(T("GL", "gl", tier=1), T("GLX", "glx", tier=2), T("GLS", "gls", tier=3), T("Equippe", "equippe", tier=2),
+                   T("Classic", "classic", tier=1), T("Elegance", "elegance", tier=3)))
+
+GALANT = M("Galant", "galant", ("galant", "legnum"), "family", SALOON_EST,
+           gens=(G("ea", "EA/EC", (1997, 2004), "ea", "ec", "ec5w", "ea0"),),
+           trims=(T("GLS", "gls", tier=2), T("Elegance", "elegance", tier=3),
+                  P("VR-4", "vr-4", "vr-4", "vr4", "vr 4", gens=("ea",), engines=(E("2.5 V6 Twin Turbo", 2498, "petrol", 280, "6a13tt"),))))
+
+FTO = M("FTO", "fto", ("fto",), "sports", COUPE, gens=(G("de", "DE2A/DE3A", (1994, 2000), "de3a", "de2a"),),
+        trims=(T("GR", "gr", tier=2, perf="warm"), T("GPX", "gpx", tier=3, perf="warm"),
+               T("GP Version R", "gp-version-r", "version r", "gp version r", tier=3, perf="warm")))
+
+GTO = M("3000GT", "3000gt", ("3000gt", "3000 gt", "gto"), "sports", COUPE,
+        gens=(G("z16a", "Z16A", (1990, 2000), "z16a", "z15a"),),
+        trims=(T("3000GT", "base", "na", tier=3, perf="warm"),
+               P("Twin Turbo", "twin-turbo", "twin turbo", "tt", "vr-4", "vr4", perf="super", gens=("z16a",),
+                 engines=(E("3.0 V6 Twin Turbo", 2972, "petrol", 286, "6g72tt"),))))
+
+DELICA = M("Delica", "delica", ("delica", "delica space gear", "space gear"), "mpv", MPV,
+           gens=(G("l400", "L400 (Space Gear)", (1994, 2007), "l400", "pd8w", "pe8w"), G("d5", "D:5", (2007, 2026), "d5", "d:5", "cv5w")),
+           trims=(T("Chamonix", "chamonix", tier=3), T("Exceed", "exceed", tier=3), T("Super Exceed", "super-exceed", tier=3),
+                  T("Jasper", "jasper", tier=3), T("Royal", "royal", tier=3), T("Field Master", "field-master", tier=3)))
+
+GRANDIS = M("Grandis", "grandis", ("grandis",), "mpv", MPV, gens=(G("na4w", "NA4W", (2004, 2011), "na4w"),),
+            trims=(T("Equippe", "equippe", tier=1), T("Elegance", "elegance", tier=3), T("Warrior", "warrior", tier=3),
+                   T("Classic", "classic", tier=1)))
+
+SPACE_WAGON = M("Space Wagon", "space-wagon", ("space wagon", "spacewagon"), "mpv", MPV,
+                gens=(G("n80", "N80", (1998, 2004), "n80", "n84w"),), trims=(T("GLX", "glx", tier=2), T("GDI", "gdi", tier=2)))
+
+SPACE_RUNNER = M("Space Runner", "space-runner", ("space runner", "spacerunner"), "mpv", MPV,
+                 gens=(G("n10", "N10/N50", (1991, 2003), "n10", "n50"),), trims=(T("GLX", "glx", tier=2),))
+
+L300 = M("L300", "l300", ("l300", "l 300", "express"), "van", VAN, gens=(G("p0", "P0", (1986, 2000), "p0"),),
+         trims=(T("4WD", "4wd", tier=2),))
+
+MITSUBISHI = Make("Mitsubishi", "mitsubishi", aliases=("mitsubishi", "mitsi", "mitsu", "mitsibishi"), models=(
+    LANCER, COLT, OUTLANDER, ASX, SHOGUN, SHOGUN_SPORT, SHOGUN_PININ, L200, MIRAGE, ECLIPSE_CROSS, ECLIPSE, I_MIEV,
+    CARISMA, GALANT, FTO, GTO, DELICA, GRANDIS, SPACE_WAGON, SPACE_RUNNER, L300,
+))
+
+# =====================================================================================
+# SUBARU
+# =====================================================================================
+
+SB_GL = T("GL", "gl", tier=1)
+SB_GX = T("GX", "gx", tier=2)
+SB_SE = T("SE", "se", tier=2, excludes=("se premium", "se lux", "se-l"))
+SB_SE_PREM = T("SE Premium", "se-premium", "se premium", tier=3)
+SB_SE_LUX = T("SE Lux", "se-lux", "se lux", "se lux premium", tier=3)
+SB_XC = T("XC", "xc", tier=2)
+SB_XE = T("XE", "xe", tier=2, excludes=("xe premium",))
+SB_XE_PREM = T("XE Premium", "xe-premium", "xe premium", tier=3)
+SB_X = T("X", "x", tier=1)
+SB_XS = T("XS", "xs", tier=2)
+SB_XT = T("XT", "xt", tier=3, perf="warm")
+SB_TOURING = T("Touring", "touring", tier=3)
+SB_FIELD = T("Field", "field", tier=3)
+SB_LIMITED = T("Limited", "limited", tier=3)
+SB_SPORT = T("Sport", "sport", tier=3, excludes=("sport premium", "sport lux"))
+SB_SPORT_PREM = T("Sport Premium", "sport-premium", "sport premium", "sport lux", tier=3)
+SB_GT = T("GT", "gt", tier=3, excludes=("gt lux", "gt-b", "gt b"))
+SB_GT_LUX = T("GT Lux", "gt-lux", "gt lux", tier=3)
+SB_RX = T("RX", "rx", tier=2)
+SB_R = T("R", "r", "2.0r", "2.5r", tier=3, excludes=("2.5rs", "wrx"))
+SB_FREE = T("Free", "free", tier=2)
+SB_LADDER = (SB_GL, SB_GX, SB_SE, SB_SE_PREM, SB_SE_LUX, SB_XC, SB_XE, SB_XE_PREM, SB_X, SB_XS, SB_TOURING, SB_FIELD,
+             SB_LIMITED, SB_SPORT, SB_SPORT_PREM, SB_GT, SB_GT_LUX, SB_RX, SB_R)
+
+_EJ20 = "ej20"
+_EJ25 = "ej25"
+_STI_EXCL = ("p1", "22b", "rb320", "330s", "spec c", "wr1", "type ra")
+IMPREZA = M(
+    "Impreza", "impreza", ("impreza", "scooby", "scoobie", "wrx", "wrx sti"), "small-family", ("saloon", "hatchback", "estate", "coupe"),
+    gens=(
+        G("classic", "Classic (GC/GF)", (1993, 2000), *mk(1, "classic", "gc8", "gf8", "gc", "gf", "new age")),
+        G("bugeye", "Bugeye (GD/GG)", (2000, 2002), "bugeye", "bug eye", "gd8", "gdb", "ggb", "mk2"),
+        G("blobeye", "Blobeye (GD/GG)", (2003, 2005), "blobeye", "blob eye", "gd9", "gdb-f", "mk2 fl"),
+        G("hawkeye", "Hawkeye (GD/GG)", (2006, 2007), "hawkeye", "hawk eye", "gdb-g", "gd-h"),
+        G("gr-gv", "Mk3 (GE/GH/GR/GV)", (2007, 2014), *mk(3, "gr", "gh", "ge", "gv", "grb", "gvb")),
+        G("gj-gp", "Mk4 (GJ/GP)", (2012, 2016), *mk(4, "gj", "gp")),
+        G("gk-gt", "Mk5 (GK/GT)", (2018, 2023), *mk(5, "gk")),
+        G("va", "WRX STI (VA)", (2014, 2018), "va", "vab", "wrx sti va"),
+    ),
+    trims=SB_LADDER + (
+        P("Turbo", "turbo", "turbo 2000", "2000 turbo", "turbo", "gt turbo", gens=("classic",),
+          excludes=("wrx", "sti", "p1", "22b", "rb5", "catalunya", "series mcrae", "terzo"),
+          engines=(E("2.0 EJ20 Turbo", 1994, "petrol", 211, _EJ20, years=(1994, 1996)),
+                   E("2.0 EJ20 Turbo", 1994, "petrol", 218, _EJ20, years=(1997, 2000)))),
+        P("Catalunya", "catalunya", "catalunya", gens=("classic",), engines=(E("2.0 EJ20 Turbo", 1994, "petrol", 211, _EJ20),)),
+        P("Series McRae", "series-mcrae", "series mcrae", "mcrae", gens=("classic",),
+          engines=(E("2.0 EJ20 Turbo", 1994, "petrol", 211, _EJ20),)),
+        P("Terzo", "terzo", "terzo", gens=("classic",), engines=(E("2.0 EJ20 Turbo", 1994, "petrol", 218, _EJ20),)),
+        P("RB5", "rb5", "rb5", gens=("classic",), engines=(E("2.0 EJ20 Turbo", 1994, "petrol", 237, _EJ20, years=(1999, 1999)),)),
+        P("P1", "p1", "p1", "prodrive p1", perf="super", gens=("classic",),
+          engines=(E("2.0 EJ20 Turbo P1", 1994, "petrol", 280, _EJ20, years=(2000, 2000)),)),
+        P("22B", "22b", "22b", "22b sti", perf="super", gens=("classic",),
+          engines=(E("2.2 EJ22G Turbo", 2212, "petrol", 280, "ej22", years=(1998, 1998)),)),
+        P("WRX", "wrx", "wrx", "wrx turbo", gens=("classic", "bugeye", "blobeye", "hawkeye", "gr-gv"),
+          excludes=("sti",) + _STI_EXCL + ("uk300",),
+          engines=(E("2.0 EJ20 WRX", 1994, "petrol", 218, _EJ20, years=(2000, 2002)),
+                   E("2.0 EJ20 WRX", 1994, "petrol", 225, _EJ20, years=(2003, 2005)),
+                   E("2.5 EJ25 WRX", 2457, "petrol", 230, _EJ25, years=(2006, 2010)))),
+        P("WRX STI", "wrx-sti", "wrx sti", "sti", "sti type uk", "type uk", "sti type-uk", perf="super",
+          gens=("classic", "bugeye", "blobeye", "hawkeye", "gr-gv", "va"), excludes=_STI_EXCL,
+          engines=(E("2.0 EJ207 STI", 1994, "petrol", 265, "ej207", years=(2001, 2005)),
+                   E("2.5 EJ257 STI", 2457, "petrol", 280, "ej257", years=(2006, 2007)),
+                   E("2.5 EJ257 STI", 2457, "petrol", 300, "ej257", years=(2008, 2018)))),
+        P("UK300", "uk300", "uk300", "uk 300", gens=("bugeye",), engines=(E("2.0 EJ20 WRX", 1994, "petrol", 218, _EJ20),)),
+        P("WR1", "wr1", "wr1", "wr-1", perf="super", gens=("blobeye",), engines=(E("2.0 EJ207 WR1", 1994, "petrol", 320, "ej207"),)),
+        P("Spec C", "spec-c", "spec c", "spec-c", "specc", perf="super", gens=("bugeye", "blobeye", "hawkeye"),
+          engines=(E("2.0 EJ207 Spec C", 1994, "petrol", 280, "ej207"),)),
+        P("RB320", "rb320", "rb320", perf="super", gens=("hawkeye",), engines=(E("2.5 EJ257 RB320", 2457, "petrol", 320, "ej257"),)),
+        P("STI 330S", "330s", "330s", "sti 330s", perf="super", gens=("gr-gv",), engines=(E("2.5 EJ257 330S", 2457, "petrol", 330, "ej257"),)),
+        P("Final Edition", "final-edition", "final edition", perf="super", gens=("va",),
+          engines=(E("2.5 EJ257 STI", 2457, "petrol", 300, "ej257"),)),
+    ),
+)
+
+FORESTER = M(
+    "Forester", "forester", ("forester",), "suv", SUV,
+    gens=(G("sf", "Mk1 (SF)", (1997, 2002), *mk(1, "sf", "sf5")), G("sg", "Mk2 (SG)", (2002, 2008), *mk(2, "sg", "sg5"), fl=2005),
+          G("sh", "Mk3 (SH)", (2008, 2013), *mk(3, "sh"), engines=(E("2.0 Boxer Diesel", 1998, "diesel", 147, "boxer diesel"),)),
+          G("sj", "Mk4 (SJ)", (2013, 2018), *mk(4, "sj")), G("sk", "Mk5 (SK)", (2019, 2025), *mk(5, "sk", "e-boxer")),
+          G("sl", "Mk6 (SL)", (2025, 2026), *mk(6))),
+    trims=SB_LADDER + (SB_XT, T("S-Turbo", "s-turbo", "s turbo", tier=3, perf="warm", gens=("sf",)),
+                       SB_FREE,
+                       P("STI", "sti", "sti", "forester sti", gens=("sg",),
+                         engines=(E("2.5 EJ255 STI", 2457, "petrol", 265, "ej255", years=(2004, 2007)),))),
+)
+
+OUTBACK = M("Outback", "outback", ("outback", "legacy outback"), "family", ("estate",),
+            gens=(G("bh", "Mk2 (BE/BH)", (1999, 2003), *mk(2, "bh")), G("bp", "Mk3 (BP)", (2004, 2009), *mk(3, "bp")),
+                  G("br", "Mk4 (BR)", (2010, 2014), *mk(4, "br")), G("bs", "Mk5 (BS)", (2015, 2020), *mk(5, "bs")),
+                  G("bt", "Mk6 (BT)", (2021, 2026), *mk(6, "bt"))),
+            trims=SB_LADDER + (T("H6", "h6", "3.0r", "3.6r", tier=3),))
+
+LEGACY = M(
+    "Legacy", "legacy", ("legacy",), "family", SALOON_EST,
+    gens=(G("bd", "Mk2 (BD/BG)", (1994, 1998), *mk(2, "bd", "bg")), G("be", "Mk3 (BE/BH)", (1998, 2003), *mk(3, "be", "bh")),
+          G("bl", "Mk4 (BL/BP)", (2003, 2009), *mk(4, "bl", "bp")), G("bm", "Mk5 (BM/BR)", (2009, 2014), *mk(5, "bm", "br"))),
+    trims=SB_LADDER + (T("H6", "h6", "3.0r", "3.0", tier=3),
+                       P("3.0R spec.B", "spec-b", "spec b", "spec.b", "specb", "spec-b", perf="warm", gens=("bl",),
+                         engines=(E("3.0 H6 spec.B", 3000, "petrol", 245, "ez30", years=(2004, 2009)),)),
+                       P("GT-B", "gt-b", "gt-b", "gt b", "twin turbo", gens=("bd", "be", "bl"),
+                         engines=(E("2.0 EJ20 Twin Turbo", 1994, "petrol", 280, _EJ20),)),
+                       P("B4", "b4", "b4", "rsk", gens=("be", "bl"), engines=(E("2.0 EJ20 Twin Turbo", 1994, "petrol", 280, _EJ20),))),
+    excludes=("legacy outback",),
+)
+
+BRZ = M("BRZ", "brz", ("brz",), "sports", COUPE,
+        gens=(G("zc6", "Mk1 (ZC6)", (2012, 2020), *mk(1, "zc6"), engines=(E("2.0 Boxer", 1998, "petrol", 200, "fa20"),)),
+              G("zd8", "Mk2 (ZD8)", (2022, 2026), *mk(2, "zd8"), engines=(E("2.4 Boxer", 2387, "petrol", 234, "fa24"),))),
+        trims=(T("SE", "se", tier=2, perf="hot"), T("SE Lux", "se-lux", "se lux", tier=3, perf="hot"),
+               T("Touring", "touring", tier=3, perf="hot"), T("tS", "ts", tier=4, perf="hot")))
+
+XV = M("XV", "xv", ("xv", "xv e-boxer"), "suv", SUV,
+       gens=(G("gp", "Mk1 (GP)", (2012, 2017), *mk(1, "gp"), engines=(E("2.0i", 1995, "petrol", 150), E("2.0D", 1998, "diesel", 147))),
+             G("gt", "Mk2 (GT)", (2017, 2023), *mk(2, "e-boxer"), engines=(E("1.6i", 1600, "petrol", 114), E("2.0i", 1995, "petrol", 156),
+                                                                         E("2.0 e-Boxer", 1995, "hybrid", 150, "e-boxer")))),
+       trims=SB_LADDER)
+
+CROSSTREK = M("Crosstrek", "crosstrek", ("crosstrek",), "suv", SUV,
+              gens=(G("gu", "Mk1 (GU)", (2024, 2026), *mk(1), engines=(E("2.0 e-Boxer", 1995, "hybrid", 136),)),),
+              trims=(SB_LIMITED, SB_TOURING))
+
+LEVORG = M("Levorg", "levorg", ("levorg",), "family", ("estate",),
+           gens=(G("vm", "Mk1 (VM)", (2015, 2021), *mk(1, "vm"), engines=(E("1.6 DIT", 1600, "petrol", 170, "dit"),
+                                                                          E("2.0 DIT", 1998, "petrol", 300, "dit"))),),
+           trims=(SB_GT, T("GT Lineartronic", "gt-lineartronic", "lineartronic", tier=3), T("2.0i", "2-0i", "2.0i", tier=2),
+                  T("STI Sport", "sti-sport", "sti sport", tier=4)))
+
+SOLTERRA = M("Solterra", "solterra", ("solterra",), "suv", SUV,
+             gens=(G("mk1", "Mk1", (2023, 2026), *mk(1), engines=(E("Electric AWD", None, "electric", 218),)),),
+             trims=(SB_LIMITED, SB_TOURING))
+
+TRIBECA = M("Tribeca", "tribeca", ("tribeca", "b9 tribeca"), "suv", SUV, gens=(G("wx", "WX", (2006, 2014), "wx"),),
+            trims=(SB_SE, SB_SE_LUX))
+
+JUSTY = M("Justy", "justy", ("justy",), "supermini", HATCH,
+          gens=(G("mk3", "Mk3", (2003, 2007), *mk(3)), G("mk4", "Mk4", (2007, 2011), *mk(4))), trims=(SB_GX, SB_R))
+
+TREZIA = M("Trezia", "trezia", ("trezia",), "mpv", MPV, gens=(G("mk1", "Mk1", (2011, 2014), *mk(1)),), trims=(SB_SE,))
+
+SVX = M("SVX", "svx", ("svx", "alcyone"), "sports", COUPE, gens=(G("cx", "CX", (1991, 1997), "cx"),), trims=(T("SVX", "base"),))
+
+SUBARU = Make("Subaru", "subaru", aliases=("subaru", "scooby"), models=(
+    IMPREZA, FORESTER, OUTBACK, LEGACY, BRZ, XV, CROSSTREK, LEVORG, SOLTERRA, TRIBECA, JUSTY, TREZIA, SVX,
+))
+
+# =====================================================================================
+# SUZUKI
+# =====================================================================================
+
+SZ_GL = T("GL", "gl", tier=1, excludes=("glx",))
+SZ_GLX = T("GLX", "glx", tier=2)
+SZ_GS = T("GS", "gs", tier=2)
+SZ_SZ = tuple(T(f"SZ{n}", f"sz{n}", f"sz{n}", f"sz {n}", f"sz-{n}", tier=min(n, 3)) for n in range(1, 6))
+SZ_SZL = T("SZ-L", "sz-l", "sz-l", "szl", tier=3)
+SZ_SZT = T("SZ-T", "sz-t", "sz-t", "szt", tier=3)
+SZ_SE = T("SE", "se", tier=2)
+SZ_ATTITUDE = T("Attitude", "attitude", tier=2)
+SZ_ULTRA = T("Ultra", "ultra", tier=3)
+SZ_MOTION = T("Motion", "motion", tier=2)
+SZ_LADDER = (SZ_GL, SZ_GLX, SZ_GS) + SZ_SZ + (SZ_SZL, SZ_SZT, SZ_SE, SZ_ATTITUDE, SZ_ULTRA, SZ_MOTION)
+
+SWIFT = M(
+    "Swift", "swift", ("swift",), "supermini", HATCH,
+    gens=(G("sf", "SF (old Swift)", (1989, 2003), "sf", "sf413", "sf416", "ea", "ma"),
+          G("rs", "Mk2 (RS/ZC21)", (2005, 2010), *mk(2, "rs", "rs415", "zc21s", "zc31s"),
+            engines=(E("1.3", 1328, "petrol", 92), E("1.5", 1490, "petrol", 102), E("1.3 DDiS", 1248, "diesel", 75, "ddis"))),
+          G("fz", "Mk3 (FZ/NZ)", (2010, 2017), *mk(3, "fz", "nz", "zc32s"), fl=2013,
+            engines=(E("1.2", 1242, "petrol", 94), E("1.3 DDiS", 1248, "diesel", 75, "ddis"))),
+          G("az", "Mk4 (AZ)", (2017, 2024), *mk(4, "az", "zc33s"), fl=2020,
+            engines=(E("1.2 Dualjet", 1242, "petrol", 90, "dualjet"), E("1.0 Boosterjet", 998, "petrol", 111, "boosterjet"),
+                     E("1.2 Dualjet SHVS", 1197, "hybrid", 83, "shvs", "mild hybrid"))),
+          G("a2l", "Mk5", (2024, 2026), *mk(5), engines=(E("1.2 Mild Hybrid", 1197, "hybrid", 82, "mild hybrid"),))),
+    trims=SZ_LADDER + (T("Allgrip", "allgrip", "4x4", tier=3), T("Boosterjet", "boosterjet", tier=3),
+                       T("Rattle", "rattle", tier=2), T("Bluetooth", "bluetooth-edition", "bluetooth edition", tier=2),
+                       P("Sport", "sport", "swift sport", "sport", "zc31s", "zc32s", "zc33s", gens=("rs", "fz", "az", "a2l"),
+                         engines=(E("1.6 M16A Sport", 1586, "petrol", 125, "m16a", years=(2006, 2011)),
+                                  E("1.6 M16A Sport", 1586, "petrol", 136, "m16a", years=(2012, 2017)),
+                                  E("1.4 Boosterjet Sport", 1373, "petrol", 140, "boosterjet", "k14c", years=(2018, 2020)),
+                                  E("1.4 Boosterjet Sport Hybrid", 1373, "hybrid", 129, "boosterjet", "k14d", years=(2020, 2025))))),
+)
+
+IGNIS = M("Ignis", "ignis", ("ignis",), "city", HATCH,
+          gens=(G("fh", "Mk1 (FH/RG413)", (2000, 2008), *mk(1, "fh", "rg413"), fl=2004),
+                G("mf", "Mk2 (MF)", (2017, 2026), *mk(2, "mf"), fl=2020, engines=(E("1.2 Dualjet", 1242, "petrol", 90),
+                                                                             E("1.2 SHVS", 1197, "hybrid", 83, "shvs")))),
+          trims=SZ_LADDER + (T("Allgrip", "allgrip", "4x4", tier=3),
+                             T("Sport", "sport", "ignis sport", tier=3, perf="warm", gens=("fh",),
+                               engines=(E("1.5 Sport", 1490, "petrol", 109, "m15a"),))))
+
+VITARA = M("Vitara", "vitara", ("vitara",), "suv", SUV,
+           gens=(G("et", "Mk1 (ET/TA)", (1988, 1998), *mk(1, "et", "ta")),
+                 G("ly", "Mk4 (LY)", (2015, 2026), *mk(4, "ly"), fl=2019,
+                   engines=(E("1.6", 1586, "petrol", 120), E("1.4 Boosterjet", 1373, "petrol", 140), E("1.6 DDiS", 1598, "diesel", 120),
+                            E("1.4 Boosterjet Hybrid", 1373, "hybrid", 129), E("1.5 Full Hybrid", 1462, "hybrid", 115)))),
+           trims=SZ_LADDER + (T("S", "s", tier=4), T("Allgrip", "allgrip", tier=3), T("JLX", "jlx", tier=2), T("JX", "jx", tier=1)),
+           excludes=("grand vitara", "e vitara", "e-vitara"))
+
+GRAND_VITARA = M("Grand Vitara", "grand-vitara", ("grand vitara", "grandvitara", "grand-vitara", "xl-7", "xl7"), "suv", SUV,
+                 gens=(G("ft", "Mk1 (FT/GT)", (1998, 2005), *mk(1, "ft", "gt")),
+                       G("jt", "Mk2 (JT)", (2005, 2015), *mk(2, "jt"), fl=2008,
+                         engines=(E("1.6", 1586, "petrol", 106), E("2.4", 2393, "petrol", 169), E("1.9 DDiS", 1870, "diesel", 129, "ddis")))),
+                 trims=SZ_LADDER)
+
+E_VITARA = M("e Vitara", "e-vitara", ("e vitara", "e-vitara", "evitara"), "suv", SUV,
+             gens=(G("mk1", "Mk1", (2025, 2026), *mk(1), engines=(E("Electric 144", None, "electric", 144),
+                                                                 E("Electric 174", None, "electric", 174))),),
+             trims=(SZ_MOTION, SZ_ULTRA))
+
+S_CROSS = M("S-Cross", "s-cross", ("s-cross", "scross", "s cross", "sx4 s-cross", "sx4 s cross"), "suv", SUV,
+            gens=(G("jy", "Mk1 (JY)", (2013, 2021), *mk(1, "jy"), fl=2016,
+                    engines=(E("1.6", 1586, "petrol", 120), E("1.0 Boosterjet", 998, "petrol", 111), E("1.4 Boosterjet", 1373, "petrol", 140),
+                             E("1.6 DDiS", 1598, "diesel", 120))),
+                  G("mk2", "Mk2", (2022, 2026), *mk(2), engines=(E("1.4 Boosterjet Hybrid", 1373, "hybrid", 129),
+                                                                 E("1.5 Full Hybrid", 1462, "hybrid", 115)))),
+            trims=SZ_LADDER + (T("Allgrip", "allgrip", tier=3),))
+
+JIMNY = M("Jimny", "jimny", ("jimny", "jimmy"), "suv", SUV,
+          gens=(G("sn", "Mk3 (SN/JB43)", (1998, 2018), *mk(3, "sn", "sn413", "jb43", "jb33", "jb23"), fl=2012,
+                  engines=(E("1.3", 1328, "petrol", 85, "m13a"), E("1.5 DDiS", 1461, "diesel", 65, "ddis"))),
+                G("jb74", "Mk4 (JB64/JB74)", (2018, 2026), *mk(4, "jb64", "jb74"), engines=(E("1.5", 1462, "petrol", 102, "k15b"),))),
+          trims=SZ_LADDER + (T("JLX", "jlx", tier=2), T("JLX+", "jlx-plus", "jlx+", "jlx plus", tier=3),
+                             T("Mode 3", "mode-3", "mode 3", tier=3), T("Commercial", "commercial", tier=1),
+                             T("Rhino", "rhino", tier=3), T("Adventure", "adventure", tier=3)))
+
+SAMURAI = M("Samurai", "samurai", ("samurai", "sj410", "sj413", "santana"), "suv", SUV,
+            gens=(G("sj", "SJ", (1985, 2004), "sj"),), trims=(T("Samurai", "base"),))
+
+ALTO = M("Alto", "alto", ("alto",), "city", HATCH,
+         gens=(G("ha12", "Mk5 (HA12)", (2002, 2006), *mk(5, "ha12")), G("gf", "Mk7 (GF)", (2009, 2014), *mk(7, "gf"),
+                                                                       engines=(E("1.0", 996, "petrol", 68),))),
+         trims=SZ_LADDER)
+
+CELERIO = M("Celerio", "celerio", ("celerio",), "city", HATCH, gens=(G("lf", "LF", (2015, 2019), "lf"),), trims=SZ_LADDER)
+
+SPLASH = M("Splash", "splash", ("splash",), "city", HATCH,
+           gens=(G("ex", "EX", (2008, 2015), "ex", fl=2012),), trims=SZ_LADDER)
+
+SX4 = M("SX4", "sx4", ("sx4", "sx 4"), "small-family", HATCH,
+        gens=(G("ey", "EY/GY", (2006, 2014), "ey", "gy", fl=2010),), trims=SZ_LADDER,
+        excludes=("s-cross", "s cross", "scross"))
+
+BALENO = M("Baleno", "baleno", ("baleno",), "supermini", ("hatchback", "saloon", "estate"),
+           gens=(G("eg", "Mk1 (EG)", (1995, 2002), *mk(1, "eg")), G("ew", "Mk2 (EW)", (2016, 2019), *mk(2, "ew"),
+                                                                     engines=(E("1.0 Boosterjet", 998, "petrol", 111),
+                                                                              E("1.2 Dualjet SHVS", 1242, "hybrid", 90)))),
+           trims=SZ_LADDER)
+
+ACROSS = M("Across", "across", ("across",), "suv", SUV,
+           gens=(G("mk1", "Mk1", (2020, 2026), *mk(1), engines=(E("2.5 Plug-in Hybrid", 2487, "plugin-hybrid", 306, "phev"),)),),
+           trims=(T("Across", "base", tier=3),))
+
+SWACE = M("Swace", "swace", ("swace",), "small-family", ("estate",),
+          gens=(G("mk1", "Mk1", (2020, 2026), *mk(1), engines=(E("1.8 Hybrid", 1798, "hybrid", 122),)),),
+          trims=(SZ_MOTION, SZ_ULTRA))
+
+WAGON_R = M("Wagon R+", "wagon-r", ("wagon r+", "wagon r", "wagonr", "wagon-r"), "city", HATCH,
+            gens=(G("mm", "MM", (1997, 2007), "mm", fl=2000),), trims=SZ_LADDER)
+
+LIANA = M("Liana", "liana", ("liana", "aerio"), "small-family", ("hatchback", "saloon"),
+          gens=(G("rh", "RH", (2002, 2007), "rh"),), trims=SZ_LADDER)
+
+KIZASHI = M("Kizashi", "kizashi", ("kizashi",), "family", ("saloon",),
+            gens=(G("re", "RE", (2010, 2013), "re"),), trims=(T("Kizashi", "base", tier=3), SZ_SZ[-1]))
+
+CAPPUCCINO = M("Cappuccino", "cappuccino", ("cappuccino", "capuccino"), "sports", ROADSTER,
+               gens=(G("ea11r", "EA11R/EA21R", (1991, 1998), "ea11r", "ea21r"),), trims=(T("Cappuccino", "base", tier=2, perf="warm"),))
+
+X90 = M("X-90", "x-90", ("x-90", "x90", "x 90"), "suv", SUV, gens=(G("lb", "LB", (1996, 1998), "lb"),), trims=(T("X-90", "base"),))
+
+CARRY = M("Carry", "carry", ("carry", "super carry", "every"), "van", VAN,
+          gens=(G("db", "DB/DA", (1991, 2005), "da52", "db52", "da63"),), trims=(T("Carry", "base", tier=1),))
+
+SUZUKI = Make("Suzuki", "suzuki", aliases=("suzuki", "suzi", "suzuki motor"), models=(
+    SWIFT, IGNIS, VITARA, GRAND_VITARA, E_VITARA, S_CROSS, JIMNY, SAMURAI, ALTO, CELERIO, SPLASH, SX4, BALENO, ACROSS,
+    SWACE, WAGON_R, LIANA, KIZASHI, CAPPUCCINO, X90, CARRY,
+))
+
+MAKES = [TOYOTA, LEXUS, HONDA, NISSAN, INFINITI, MAZDA, MITSUBISHI, SUBARU, SUZUKI]

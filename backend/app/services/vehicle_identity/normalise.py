@@ -37,13 +37,13 @@ NOISE_PHRASES: tuple[str, ...] = (
     "full service history", "full dealer service history", "fsh", "fdsh", "fmdsh",
     "hpi clear", "hpi", "ulez compliant", "ulez free", "ulez", "caz compliant",
     "cat n", "cat s", "cat c", "cat d", "cat b", "category n", "category s", "category c",
-    "category d", "no reserve", "px welcome", "px", "p x", "part exchange", "swap", "swaps",
+    "category d", "no reserve", "px welcome", "px considered", "px swap", "p x", "part exchange", "swap", "swaps",
     "low miles", "low mileage", "high miles", "high mileage", "one owner", "1 owner",
     "2 owners", "warranty", "finance available", "finance", "bargain", "cheap", "must see",
     "l@@k", "wow", "stunning", "immaculate", "excellent condition", "salvage", "damaged",
     "accident damaged", "export", "trade sale", "no vat", "no offers", "drives well",
     "drives", "starts and drives", "runs and drives", "engine fault", "gearbox fault",
-    "faulty", "fault", "project", "barn find", "needs work", "light damage",
+    "faulty", "fault", "barn find", "needs work", "light damage",
 )
 
 _DASHES_RE = re.compile(r"[‐-―−⁃﹘﹣－]")
@@ -53,7 +53,7 @@ _MILEAGE_RE = re.compile(r"\b\d[\d.]*\s?k?\s?(?:miles|mile|mls|mi)\b|\b\d{2,3}\s
 _MOT_DATE_RE = re.compile(
     r"\bmot\b(?:\s*(?:until|till|til|to|expires|expiry|due|ends|exp|valid|-)\b)*\s*"
     r"(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s*)?"
-    r"(?:\d{1,2}\s*[/.]\s*)?(?:\d{1,2}\s*[/.]\s*)?(?:20\d{2}|\d{2})?")
+    r"(?:\d{1,2}\s*[/. ]\s*)?(?:\d{1,2}\s*[/. ]\s*)?(?:20\d{2}|\d{2})?")
 _ABBREV_RE = re.compile(r"\b([a-z])\.(?=[a-z]\b)")
 _NON_WORD_RE = re.compile(r"[^a-z0-9.@ ]+")
 _STRAY_DOT_RE = re.compile(r"(?<!\d)\.|\.(?!\d)")

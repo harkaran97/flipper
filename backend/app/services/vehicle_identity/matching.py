@@ -21,7 +21,8 @@ Rules:
   best);
 - year: exact ≤ 1 year apart, close ≤ 2, loose ≤ 3, else reject; unknown → close at best;
 - fuel: both known and different → reject; unknown → close at best;
-- engine size: within 10 % exact, 20 % close, else reject; unknown → close at best;
+- engine size: within 10 % exact, 20 % close (of the smaller engine), else reject;
+  unknown → close at best;
 - transmission: both known and different → close at best;
 - std trims: same tier → exact, 1 apart → close, 2 apart → loose, 3+ → reject; an unknown
   trim → close at best.
@@ -108,7 +109,7 @@ def compare(subject: VehicleIdentity, comp: VehicleIdentity) -> MatchResult:
 
     # engine size
     if subject.engine_cc and comp.engine_cc:
-        diff = abs(comp.engine_cc - subject.engine_cc) / subject.engine_cc
+        diff = abs(comp.engine_cc - subject.engine_cc) / min(comp.engine_cc, subject.engine_cc)
         if diff > 0.20:
             return _reject(f"engine {comp.engine_cc}cc vs {subject.engine_cc}cc")
         if diff > 0.10:

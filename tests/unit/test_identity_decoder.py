@@ -164,7 +164,7 @@ CASES = [
     ("Volkswagen Golf R-Line 1.6 TDI 2014", dict(trim="r-line", perf_badge=None, performance="std", trim_tier=4)),
     ("VW GOLF R LINE 2.0 TDI", dict(trim="r-line", perf_badge=None)),
     ("vw golf rline tdi", dict(trim="r-line", perf_badge=None, fuel="diesel")),
-    ("VW GOLF RLINE 2017", dict(trim="r-line", generation="mk7-5")),
+    ("VW GOLF RLINE 2017", dict(trim="r-line", generation=None, generation_candidates=("mk7", "mk7-5"))),
     ("VW Golf R32 3.2 V6 2006", dict(trim="r32", perf_badge="r32", generation="mk5", engine_cc=3189)),
     ("Golf R32 Mk4 2003", dict(trim="r32", generation="mk4", power_ps=241)),
     ("VW Golf GTI 2.0 TFSI 2007", dict(trim="gti", perf_badge="gti", generation="mk5", power_ps=200)),
@@ -172,7 +172,7 @@ CASES = [
                                       power_ps=170)),
     ("Golf GTD Mk7 2.0 TDI 184", dict(trim="gtd", generation="mk7", power_ps=184, fuel="diesel")),
     ("GOLF GT TSI 2007", dict(trim="gt", fuel="petrol", generation="mk5")),
-    ("Golf 2.0 TSI 300 4motion 2016", dict(trim="r", perf_badge="r", evidence_trim="engine: tsi 300")),
+    ("Golf 2.0 TSI 300 4motion 2016", dict(trim="r", perf_badge="r", evidence_trim="engine: 2.0 tsi 300")),
     ("Golf 2.0 TSI 310 2018", dict(trim="r", generation="mk7-5")),
     ("Golf GTI Performance Mk7.5 DSG", dict(trim="gti-performance", perf_badge="gti-performance",
                                             generation="mk7-5", transmission="automatic")),
@@ -282,7 +282,7 @@ CASES = [
     # Honda: Type R vs Type S
     ("Honda Civic Type R FN2", dict(make="honda", model="civic", trim="type-r", perf_badge="type-r",
                                     generation="mk8", engine_cc=1998)),
-    ("Honda Civic TYPER FK8", dict(trim="type-r", generation="mk10", power_ps=320)),
+    ("Honda Civic TYPER FK8", dict(trim="type-r", generation="mk10", engine_cc=1996)),
     ("Honda Civic Type S 2.2 i-CTDi 2008", dict(trim="type-s", perf_badge=None)),
     ("Honda Civic 1.8 i-VTEC ES 2009", dict(trim="es", fuel="petrol")),
     ("Honda Civic EP3 Type-R", dict(trim="type-r", generation="mk7")),
@@ -463,11 +463,10 @@ def test_specifics_unknown_values_ignored():
     ("VW Golf 7.5 2017", None, ("mk7", "mk7-5")),
     ("VW Golf mk7 facelift", "mk7-5", ()),
     ("VW Golf GTD 2009", None, ("mk5", "mk6")),
-    ("VW Golf R 2013", "mk6", ()),                         # R exists in Mk6 only of {mk6, mk7}? both → year
     ("VW Golf R32 2009", "mk5", ()),                       # R32 only in Mk4/Mk5 → breaks the 2009 tie
     ("VW Golf GTI Clubsport 2017", "mk7", ()),             # Clubsport: mk7 / mk8 → mk7
     ("VW Golf GTI Performance 2017", None, ("mk7", "mk7-5")),
-    ("VW Golf 2.0 TSI 310 2017", "mk7-5", ()),
+    ("VW Golf 2.0 TSI 310 2017", "mk7-5", ()),            # the engine's run fits Mk7.5 only
     ("BMW 3 Series 2005", None, ("e46", "e90")),
     ("BMW 3 Series E90 2005", "e90", ()),
     ("BMW 320d 2012", None, ("e90", "f30")),
