@@ -294,47 +294,49 @@
     return `<header class="header"><h1>${title}</h1><p>${sub}</p></header>${body}`;
   }
 
-  function confidenceText(d) {
-    const n = d.market_value_comp_count;
-    if (d.market_value_confidence === "high") return `Based on ${n} similar ${plural(n, "car", "cars")} for sale. We're fairly confident.`;
-    if (d.market_value_confidence === "medium") return `Based on only ${n} similar ${plural(n, "car", "cars")} for sale. Treat it as a rough guide.`;
-    return `Based on very few similar cars. Check prices yourself before buying.`;
-  }
-
   // "What it will sell for" — the headline plus the cars it's made of, with sources.
   function sellPanelHtml(d) {
     const v = d.valuation;
     if (!v || !v.used || !v.used.length) {
       const links = (d.sold_comp_urls || []).map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener"><span>Similar car ${i + 1}</span><b>${ICON_OUT.replace("<svg", '<svg width="18" height="18" style="fill:none;stroke:currentColor;stroke-width:2.25"')}</b></a>`).join("");
       return `<section class="panel"><h2>What it will sell for</h2>
-        <p class="big">about ${money(d.market_value_pence)}</p><p>${esc(confidenceText(d))}</p>
+        <p class="big">about ${money(d.market_value_pence)}</p>
         ${links ? `<details><summary>See similar cars for sale</summary><div class="list">${links}</div></details>` : ""}</section>`;
     }
     const n = v.used.length;
     const pct = Math.round((1 - v.factor) * 100);
-    const explain = `The middle asking price of ${n} similar ${plural(n, "car", "cars")} for sale is ${money(v.median_asking_pence)}.`
+    const curve = v.widening_step === "model curve";
+    const explain = (curve
+      ? `We expect a car like this to be advertised for about ${money(v.median_asking_pence)}.`
+      : `The middle asking price of ${n} similar ${plural(n, "car", "cars")} for sale is ${money(v.median_asking_pence)}.`)
       + (pct > 0 ? ` Cars usually sell for about ${pct}% less than they're advertised for, so we expect about ${money(d.market_value_pence)}.` : "");
     // used[] is sorted by price; mark the middle one (two for an even count)
-    const mids = n % 2 ? [Math.floor(n / 2)] : [n / 2 - 1, n / 2];
+    // (no middle for a model-curve estimate: its value isn't the middle price)
+    const mids = curve ? [] : n % 2 ? [Math.floor(n / 2)] : [n / 2 - 1, n / 2];
     const rows = v.used.map((c, i) => {
-      const meta = [c.year, c.mileage ? `${c.mileage.toLocaleString("en-GB")} miles` : null].filter(Boolean).join(" · ");
+      // Spec line from the API, e.g. "120d · 2.0 diesel · manual · 2012 · 78,000 miles"
+      const meta = c.spec_line
+        || [c.year, c.mileage ? `${c.mileage.toLocaleString("en-GB")} miles` : null].filter(Boolean).join(" · ");
       return `<a class="comp ${mids.includes(i) ? "mid" : ""}" href="${esc(c.url)}" target="_blank" rel="noopener">
-        <span><span class="src">${esc(c.source_label)}</span>${esc(c.title)}${meta ? `<small>${esc(meta)}</small>` : ""}${mids.includes(i) ? '<small class="mid-label">middle price</small>' : ""}</span>
+        <span><span class="src">${esc(c.source_label)}</span>${esc(c.title)}${meta ? `<small class="spec">${esc(meta)}</small>` : ""}${mids.includes(i) ? '<small class="mid-label">middle price</small>' : ""}</span>
         <b>${money(c.price_pence)}</b></a>`;
     }).join("");
     const ignoredEntries = Object.entries(v.ignored || {});
     const ignoredTotal = ignoredEntries.reduce((t, [, k]) => t + k, 0);
     const ignored = ignoredTotal
       ? `<p class="ignored">We ignored ${ignoredTotal} ${plural(ignoredTotal, "other", "others")}: ${ignoredEntries.map(([why, k]) => `${k} ${why}`).join(", ")}.</p>` : "";
+    const widened = {
+      "year ±2": "Too few exact matches, so we included cars up to 2 years older or newer.",
+      "engine ±20%": "Too few exact matches, so we included cars up to 2 years apart and slightly different engine sizes.",
+      "model curve": `Too few cars like this for sale, so we estimated from ${n} ${plural(n, "car", "cars")} of the same model across different years and mileages.`,
+    }[v.widening_step];
+    const widenedHtml = widened ? `<p class="ignored">${esc(widened)}</p>` : "";
     return `<section class="panel"><h2>What it will sell for</h2>
       <p class="big">about ${money(d.market_value_pence)}</p>
       <p>${esc(explain)}</p>
-      ${v.disagree ? '<p class="warn">eBay and other sites disagree on the price of this car — treat this figure with care.</p>' : ""}
-      <p>${esc(confidenceText(d))}</p>
-      <details><summary>See the ${n} ${plural(n, "car", "cars")}</summary><div class="list comps">${rows}</div>${ignored}</details>
+      <details><summary>See the ${n} ${plural(n, "car", "cars")}</summary><div class="list comps">${rows}</div>${widenedHtml}${ignored}</details>
     </section>`;
   }
-
 
   function renderDetail(d) {
     const cls = classOf(d);
@@ -360,7 +362,6 @@
         ? `<a href="${esc(best.url)}" target="_blank" rel="noopener"><span>${esc(p.part_name)}<small>${esc(best.supplier)}</small></span><b>${money(best.total_cost_pence)}</b></a>`
         : `<div><span>${esc(p.part_name)}<small>${best ? esc(best.supplier) : "No price found yet"}</small></span><b>${best ? money(best.total_cost_pence) : "—"}</b></div>`);
     }));
-
 
     return `<div class="topbar">
         <a class="back" href="${esc(state.lastList)}">${ICON_BACK}${state.lastList === "#/saved" ? "Saved" : state.lastList === "#/projects" ? "Projects" : "Deals"}</a>

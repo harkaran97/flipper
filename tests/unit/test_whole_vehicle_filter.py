@@ -58,6 +58,7 @@ def test_search_sends_price_currency():
     params = adapter._client.get.call_args.args[1]
     assert "priceCurrency:GBP" in params["filter"]
     assert "price:[" in params["filter"]
+    assert "buyingOptions:{FIXED_PRICE|AUCTION|CLASSIFIED_AD}" in params["filter"]
 
 
 def test_search_runs_each_phrase_and_dedupes_by_item_id():
@@ -120,3 +121,10 @@ def test_comparables_search_structured_first_then_text_without_year():
     assert calls[0]["limit"] == "200"
     assert calls[1]["q"] == "Ford Focus" and "2018" not in calls[1]["q"]
     assert comps[0].year == 2017 and comps[0].item_id == "v1|9|0" and comps[0].sold_price_pence == 599500
+
+
+def test_every_search_phrase_passes_the_prefilter():
+    from app.adapters.ebay.listings import SEARCH_PHRASES
+    from app.services.listing_prefilter import should_process_listing
+    for phrase in SEARCH_PHRASES:
+        assert should_process_listing(f"2015 BMW 320d {phrase}", ""), phrase

@@ -96,6 +96,14 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - The eBay search runs one query per phrase in `SEARCH_PHRASES` (spares-or-repair terms), 200 results each, de-duplicated by itemId
 - Listings further than `EBAY_MAX_DISTANCE_MILES` (50) are dropped before storing (`out_of_area`)
 
+## Equivalents + valuation index rules (TASK_042 W1)
+- A car's equivalent = make · model · variant · engine (0.1 L) · fuel · transmission · year · performance flag (`|perf`/`|std`) (`services/equivalents.py`: `spec_of`, `equivalent_key`). A BMW 1M was once a comparable for a 120d — never match on make/model/year alone
+- A comparable must match the subject: same fuel (both known), engine ±10% (both known), same performance flag, same variant code (both known); then year ±1. Fewer than 5 → widen: year ±2 → engine ±20%. The step is chosen per car AFTER its ±40% mileage filter (index snapshot cars carry the narrowest step they match at) and shown as `widening_step`
+- Badge-borrowing trims are NOT performance: "M Sport", "S line", "ST-Line", "R-Line", "AMG Line", "AMG Sport", "RS Line", "N Line", "GT Line", Mini "Cooper SD/SE". Performance patterns are per make — a bare "S3"/"ST" means nothing without the make. Every new marker gets a false-positive test
+- `valuation_index` holds one row per equivalent with its clean comparables snapshot (mileage NOT filtered); a row fresher than `VALUATION_INDEX_DAYS` (30) values the car with zero API calls — only if it holds ≥ 5 comparables (thinner rows are rebuilt), and a failed eBay search never writes a row. Index reads/writes run in `session.begin_nested()` savepoints. Each car then uses the `VALUATION_NEAREST_MAX` (12) nearest-mileage comparables within ±40%
+- Last widening step `model curve` (`services/model_curve.py`): still < 5 after engine ±20% → OLS of ln(asking) on age + mileage over the same make · model · fuel (known on both) · performance flag (engine ±20% when known), years subject ±5, from the index snapshot + `comparable_listings` rows seen ≤ 90 days (year + mileage known), self excluded, one per URL. Guards: ≥ 10 cars, ≥ 3 distinct years, subject year AND mileage inside the observed ranges (never extrapolate), age and mileage slopes ≤ 0, residual error on ln price ≤ 0.25. Any failure → `[VALUATION] curve rejected key=… reason=…` and the car keeps its thin value. Confidence medium at most. Computed per car at valuation time on both HIT and REBUILD (a REBUILD upserts its results into `comparable_listings` first) and never cached in `valuation_index`
+- eBay comparable details (`fetch_comparable_details`) return year, mileage, engine, fuel, transmission and Model text; `comparable_listings.details_fetched_at` marks a car whose specifics were read, so they're fetched once. Comparables whose title already shows a different spec are not detail-fetched
+
 ## Pre-filter rules (do not bypass)
 - Pre-filter logic lives in `listing_prefilter.py` — never inline in ingestion worker
 - Three lists: CAR_PARTS (338 terms), FAULT_SIGNALS, OPPORTUNITY_SIGNALS
@@ -105,6 +113,22 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - Listings outside `MIN_PRICE_PENCE..MAX_PRICE_PENCE` are dropped before storing (counted as `out_of_price_band`)
 - Scoring excludes `year_unknown`, `price_implausible` (value > `MAX_VALUE_TO_PRICE_RATIO` × price, default 10) and `no_faults_detected`; a zero-fault listing that clears the STRONG bar is capped at SPECULATIVE with `profit_is_best_case`
 - `MIN_PRICE_PENCE=100000`, `MAX_PRICE_PENCE=1500000` set as Railway env vars
+
+## Fault taxonomy rules (TASK_042 W2)
+- The canonical fault types are `COMMON_PROBLEMS_SEED` in `core/seed_data.py`; the AI prompt lists them and must pick one per fault, or `other:<short_snake_case>`
+- `services/fault_taxonomy.canonicalise_faults()` maps free-form names onto the taxonomy (engine not running / needs new engine → `engine_failure`; won't start, cause unknown → `non_start_unknown`) before faults are stored
+- Never invent a repair cost or labour days: a fault with no parts list, no pre-seeded cost and no parts price is unpriced (`has_unpriced_faults`, never STRONG) and logged `[TAXONOMY GAP]` — fix it in seed data. (The old £300–£800 + 1 day placeholder priced an engine replacement as £1,100 + 2 days)
+- `cars_common_problems` rows with source `system_observed` are placeholder costs from before TASK_042 and are ignored for pricing
+- `non_start_unknown` is priced as the expected cost of `NON_START_PRIORS` causes (each priced from its own parts list) plus diagnosis time; the fault explanation states the allowance
+- Every canonical fault needs labour days in `LABOUR_DAYS_DEFAULTS` and a parts list (unit-tested)
+
+## Coverage rules (TASK_042 W4)
+- Binary: a car is shown only with a profit we stand behind. Unpriced repairs are excluded (`unpriced_repair`), and the app never shows confidence levels or "rough guide" caveats
+- The scorer writes `excluded:<reason>` to `listings.skip_reason`; every poll logs `[COVERAGE] local=… priced=… not_priced=… reasons={…}` — each reason is a pipeline gap to fix, not a UI state
+- A fault is unpriced if any non-consumable part has no price — never price an engine job from its oil and filters
+- Every eBay `SEARCH_PHRASES` entry must also pass the pre-filter on its own (unit-checkable), or each hit costs a detail call and is thrown away
+- eBay `compatibility_filter` pairs are `;`-separated (`Year:2014;Make:BMW;Model:320d`); commas made every parts lookup 400
+- Pounds → pence uses `round()`, never `int()` (int(19.99*100) == 1998)
 
 ## Cost controls (do not bypass)
 - Claude Haiku ONLY in the pipeline — never Sonnet without explicit approval
@@ -117,7 +141,11 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - Migrations run in `backend/start.sh` (the Railway startCommand) before uvicorn, bounded by a 90s timeout and Postgres `lock_timeout=15s` / `statement_timeout=60s`; every step logs a `[BOOT]` line — a failed deploy must say where it stopped
 - All prices in pence (integers) — never floats, never pounds
 - Railway injects `PORT` (currently 8080) and the app listens on it. The public domain's target port (Settings → Networking) must match, or every request returns 502 "Application failed to respond" while the internal health check still passes. Was 8000 until Dec 2026.
-- Never run `alembic stamp` against production: it records a revision without running it (Dec 2026: 015 was stamped and its columns had to be added by hand)
+- After deploying a change to fault taxonomy, repair pricing, valuation or scoring rules, call `POST /api/v1/reprice-feed` (`?all=true` for every processed listing with faults): it canonicalises stored fault names and re-runs estimation → valuation → scoring with no AI calls, keeping each opportunity's id, saved flags and created_at. Without it, cars already in the feed keep their old numbers. Shares the 5-minute cooldown with /trigger-poll; check the `[REPRICE]` log lines
+- `init_db()` re-applies every migration's `ADD COLUMN IF NOT EXISTS` at boot (`_COLUMNS_SAFETY_NET` in `core/database.py`) — a new migration that adds columns must add its statements there too, so a skipped migration can't break every query
+- Reference data is seeded at every boot (idempotent); the fault taxonomy depends on it
+- Changing how a cached value is computed means versioning its cache key (`fault_cache` keys are `v2_…`) — old entries would bypass the new rules for a full TTL
+- - Never run `alembic stamp` against production: it records a revision without running it (Dec 2026: 015 was stamped and its columns had to be added by hand)
 
 ## Updating this file
 - After every task, ask yourself: did this task reveal a rule that should never be broken again?

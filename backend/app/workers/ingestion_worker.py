@@ -32,6 +32,7 @@ from app.core.database import AsyncSessionLocal
 from app.events.bus import EventBus
 from app.events.types import Event, EventType
 from app.models.listing import Listing
+from app.models.opportunity import Opportunity
 from app.models.vehicle import Vehicle
 from app.services.listing_prefilter import should_process_listing
 from app.services.location_service import distance_from_user_miles
@@ -82,6 +83,7 @@ async def run_poll_cycle(session, adapter, bus: EventBus) -> dict:
         "not_whole_vehicle": 0, "passed": 0, "skipped": 0,
     }
 
+    stored_ids: list = []  # listings that entered the AI pipeline this poll
     raw_listings = await adapter.search_listings(query="", filters={})
     stats["fetched"] = len(raw_listings)
 
@@ -226,6 +228,7 @@ async def run_poll_cycle(session, adapter, bus: EventBus) -> dict:
         listing.processed = True
         await session.commit()
 
+        stored_ids.append(listing.id)
         await bus.emit(Event(
             type=EventType.NEW_LISTING_FOUND,
             payload={
@@ -253,7 +256,39 @@ async def run_poll_cycle(session, adapter, bus: EventBus) -> dict:
             pass_rate,
         )
 
+    stats["coverage"] = await _log_coverage(session, stored_ids)
     return stats
+
+
+async def _log_coverage(session, listing_ids: list) -> dict:
+    """
+    How many cars that entered the pipeline this poll ended up with a profit we
+    stand behind, and why the rest didn't. Each "not priced" reason is a pipeline
+    gap to fix (TASK_042 W4).
+    """
+    if not listing_ids:
+        logger.info("[COVERAGE] local=0 priced=0 not_priced=0 reasons={}")
+        return {"local": 0, "priced": 0, "not_priced": 0, "reasons": {}}
+    rows = (await session.execute(
+        select(Listing.skip_reason, Opportunity.opportunity_class)
+        .select_from(Listing)
+        .outerjoin(Opportunity, Opportunity.listing_id == Listing.id)
+        .where(Listing.id.in_(listing_ids))
+    )).all()
+    priced = 0
+    reasons: dict[str, int] = {}
+    for skip_reason, opp_class in rows:
+        if opp_class and opp_class != "exclude":
+            priced += 1
+            continue
+        reason = skip_reason or ("no_opportunity" if opp_class is None else "excluded")
+        reasons[reason] = reasons.get(reason, 0) + 1
+    coverage = {"local": len(rows), "priced": priced, "not_priced": len(rows) - priced, "reasons": reasons}
+    logger.info(
+        "[COVERAGE] local=%d priced=%d not_priced=%d reasons=%s",
+        coverage["local"], coverage["priced"], coverage["not_priced"], reasons,
+    )
+    return coverage
 
 
 async def run_once(bus: EventBus) -> dict:

@@ -24,7 +24,7 @@ import logging
 import sys
 import os
 import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock
 
 # ---------------------------------------------------------------------------
 # Ensure backend/ is on the Python path so `config` and `app.*` resolve.
@@ -220,13 +220,7 @@ async def test_full_pipeline_mocked():
 
     bus = StubEventBus()
 
-    # Patch enrich_novel_fault so we don't make real LinkUp calls
-    with patch(
-        "app.services.problem_detector.enrich_novel_fault",
-        new_callable=AsyncMock,
-        return_value={"repair_min_pence": 30000, "repair_max_pence": 80000, "search_summary": "stub"},
-    ):
-        await detect_problems(mock_session, listing_id, bus)
+    await detect_problems(mock_session, listing_id, bus)
 
     # Inspect results
     detected_faults = [o for o in added_objects if isinstance(o, DetectedFault)]

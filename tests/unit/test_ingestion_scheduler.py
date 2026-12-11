@@ -32,3 +32,48 @@ def test_next_9am_utc(now, expected):
     with patch.object(ingestion_worker, "datetime") as mock_dt:
         mock_dt.now.return_value = now
         assert ingestion_worker._next_9am_utc() == expected
+
+
+class _Result:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def all(self):
+        return self._rows
+
+
+class _Session:
+    def __init__(self, rows):
+        self._rows = rows
+
+    async def execute(self, _stmt):
+        return _Result(self._rows)
+
+
+@pytest.mark.asyncio
+async def test_coverage_counts_priced_and_reasons():
+    import uuid
+    rows = [
+        (None, "strong"),
+        (None, "worth_a_look"),
+        ("excluded:insufficient_market_data", "exclude"),
+        ("excluded:insufficient_market_data", "exclude"),
+        ("not_whole_vehicle_ai", None),
+        (None, None),
+    ]
+    ids = [uuid.uuid4() for _ in rows]
+    cov = await ingestion_worker._log_coverage(_Session(rows), ids)
+    assert cov["local"] == 6
+    assert cov["priced"] == 2
+    assert cov["not_priced"] == 4
+    assert cov["reasons"] == {
+        "excluded:insufficient_market_data": 2,
+        "not_whole_vehicle_ai": 1,
+        "no_opportunity": 1,
+    }
+
+
+@pytest.mark.asyncio
+async def test_coverage_empty_poll():
+    cov = await ingestion_worker._log_coverage(_Session([]), [])
+    assert cov == {"local": 0, "priced": 0, "not_priced": 0, "reasons": {}}

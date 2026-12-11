@@ -207,6 +207,32 @@ _STUB_DATA: dict[str, list[dict]] = {
             "price_confidence": "live",
         },
     ],
+    "reconditioned engine": [
+        {
+            "supplier": "eBay",
+            "supplier_logo_key": "ebay",
+            "part_description": "Used Engine Low Miles, Tested",
+            "part_number": None,
+            "condition": "used",
+            "base_price_pence": 180000,
+            "delivery_pence": 9500,
+            "url": "https://www.ebay.co.uk/itm/stub_engine_001",
+            "availability": "in_stock",
+            "price_confidence": "live",
+        },
+        {
+            "supplier": "car-parts.co.uk",
+            "supplier_logo_key": "car_parts",
+            "part_description": "Reconditioned Engine 12 Month Warranty",
+            "part_number": None,
+            "condition": "reconditioned",
+            "base_price_pence": 295000,
+            "delivery_pence": 12000,
+            "url": "https://www.car-parts.co.uk/stub/recon-engine",
+            "availability": "in_stock",
+            "price_confidence": "live",
+        },
+    ],
 }
 
 _DEFAULT_STUB = [

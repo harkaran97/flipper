@@ -36,6 +36,20 @@ SEARCH_PHRASES = [
     "gearbox fault",
     "needs work",
     "starts and drives but",
+    # Known, fixable faults that sellers don't label "spares or repair" (TASK_042 W4)
+    "non starter",
+    "mot failure",
+    "failed mot",
+    "no mot",
+    "needs clutch",
+    "needs gearbox",
+    "head gasket",
+    "drives but",
+    "minor fault",
+    "warning light",
+    "project",
+    "needs tlc",
+    "repairable",
 ]
 
 # Normalise VW → Volkswagen for consistency
@@ -161,8 +175,8 @@ class _HTMLStripper(HTMLParser):
 
 
 def _parse_engine_cc(value: str) -> int | None:
-    """Convert engine size strings like '1998cc' or '2.0L' to integer cc."""
-    value = value.strip()
+    """Convert engine size strings like '1998cc', '1,998 cc' or '2.0L' to integer cc."""
+    value = re.sub(r"(?<=\d),(?=\d{3}(?!\d))", "", value.strip())   # "1,995 cc" → "1995 cc"
     # Match patterns like "1998cc", "1998 cc", "1998 CC"
     m = re.search(r"(\d+)\s*cc", value, re.IGNORECASE)
     if m:
@@ -376,6 +390,9 @@ class EbayListingsAdapter(BaseListingsAdapter):
                 f"price:[{min_price}..{max_price}],"
                 f"priceCurrency:GBP,"
                 f"itemLocationCountry:GB,"
+                # Many private car sales are classified ads, which Browse leaves
+                # out unless asked for explicitly.
+                f"buyingOptions:{{FIXED_PRICE|AUCTION|CLASSIFIED_AD}},"
                 f"maxDeliveryDistance:{{80|km}}"
             ),
             "buyerPostalCode": postcode,
@@ -411,17 +428,17 @@ class EbayListingsAdapter(BaseListingsAdapter):
 
 def _raw_listing_from_summary(item: dict) -> RawListing | None:
     try:
-        price_value = item.get("price", {}).get("value", "0")
+        price_value = (item.get("price") or {}).get("value", "0")
         return RawListing(
             external_id=item["itemId"],
             source="ebay",
             title=item["title"],
             description=item.get("shortDescription", ""),
-            price_pence=int(float(price_value) * 100),
-            postcode=item.get("itemLocation", {}).get("postalCode", ""),
+            price_pence=round(float(price_value) * 100),
+            postcode=(item.get("itemLocation") or {}).get("postalCode", ""),
             url=item["itemWebUrl"],
             raw_json=item,
         )
-    except (KeyError, ValueError) as e:
+    except (KeyError, ValueError, TypeError, AttributeError) as e:
         logger.warning("Skipping malformed eBay item: %s", e)
         return None

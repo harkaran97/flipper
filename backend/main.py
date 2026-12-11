@@ -13,6 +13,7 @@ from app.api.opportunities import router as opportunities_router
 from app.api.refresh import router as refresh_router
 from app.api.reset_pipeline import router as reset_pipeline_router
 from app.api.rescore_all import router as rescore_all_router
+from app.api.reprice_feed import router as reprice_feed_router
 from app.api.status import router as status_router
 from app.api.trigger_poll import router as trigger_poll_router
 from app.core.logging import setup_logging
@@ -27,6 +28,7 @@ app.include_router(device_tokens_router, prefix="/api/v1")
 app.include_router(reset_pipeline_router, prefix="/api/v1")
 app.include_router(trigger_poll_router, prefix="/api/v1")
 app.include_router(rescore_all_router, prefix="/api/v1")
+app.include_router(reprice_feed_router, prefix="/api/v1")
 app.include_router(ebay_compliance_router, prefix="/api/v1")
 app.include_router(status_router, prefix="/api/v1")
 
@@ -52,15 +54,15 @@ async def startup():
     except Exception as e:
         logger.warning("Could not initialise database tables: %s", e)
 
-    if settings.environment == "development" or settings.seed_data:
-        try:
-            from app.core.database import AsyncSessionLocal
-            from app.core.seed_data import seed_reference_data
-            async with AsyncSessionLocal() as session:
-                await seed_reference_data(session)
-                logger.info("Reference data seeded")
-        except Exception as e:
-            logger.warning("Could not seed reference data: %s", e)
+    # Always: seeding is idempotent and the fault taxonomy (TASK_042) needs its rows
+    try:
+        from app.core.database import AsyncSessionLocal
+        from app.core.seed_data import seed_reference_data
+        async with AsyncSessionLocal() as session:
+            await seed_reference_data(session)
+            logger.info("Reference data seeded")
+    except Exception as e:
+        logger.warning("Could not seed reference data: %s", e)
 
     from app.workers.detection_worker import register_detection_worker
     register_detection_worker(bus)

@@ -5,9 +5,25 @@ eBay Parts adapter for the multi-source parts pricing service.
 Uses the eBay Browse API, category 33743 (Car Parts & Accessories).
 Filters to UK location and delivery only.
 
+Search order for a part:
+  1. compatibility_filter search (vehicle-tagged parts). eBay's syntax is
+     semicolon-separated name:value pairs, e.g. `Year:2014;Make:BMW;Model:320d`.
+     The comma-separated form we used to send was rejected with 400 Bad Request.
+  2. If eBay rejects the compatibility request (any 4xx), a keyword query that
+     names the vehicle, "{part} {make} {model} {year}", in the same category.
+     The rejection is logged once per window (not per part) and the
+     compatibility call is skipped for the rest of that window.
+  3. If that still finds nothing (or compatibility returned 0), the broader
+     keyword query "{part} {make} {model}".
+A failed search never fails the part: the adapter returns [] at worst.
+
 Uses stub when PARTS_STUB=true OR EBAY_PARTS_LIVE=false.
 """
 import logging
+import re
+import time
+
+import httpx
 
 from app.adapters.parts.base import BasePartsSupplierAdapter
 from app.adapters.parts.stub import StubPartsAdapter
@@ -18,6 +34,27 @@ logger = logging.getLogger(__name__)
 
 EBAY_PARTS_CATEGORY = "33743"
 EBAY_BROWSE_BASE = "https://api.ebay.com/buy/browse/v1"
+UK_FILTER = "itemLocationCountry:GB,deliveryCountry:GB"
+
+# After eBay rejects the compatibility request, skip it (and stay quiet about it)
+# for this long. Covers a whole poll's parts lookups, so the warning appears once
+# per poll rather than once per part.
+COMPAT_REJECTION_WINDOW_SECONDS = 30 * 60
+
+
+def build_compatibility_filter(year: int, make: str, model: str) -> str:
+    """
+    Builds an eBay Browse `compatibility_filter` value.
+
+    eBay expects semicolon-separated `Name:Value` pairs, e.g.
+    `Year:2014;Make:BMW;Model:3 Series`. ';' and ':' are the syntax, so they are
+    removed from values; whitespace is collapsed. Spaces and commas are allowed
+    in values (httpx URL-encodes them).
+    """
+    def clean(value) -> str:
+        return re.sub(r"\s+", " ", re.sub(r"[;:]", " ", str(value))).strip()
+
+    return f"Year:{clean(year)};Make:{clean(make)};Model:{clean(model)}"
 
 _CONDITION_MAP = {
     "NEW": "new",
@@ -34,6 +71,11 @@ class EbayPartsAdapter(BasePartsSupplierAdapter):
     Queries eBay Browse API for UK car parts listings.
     Returns top 5 results sorted by total cost (part + shipping).
     """
+
+    def __init__(self) -> None:
+        # monotonic time until which the compatibility call is skipped after a 4xx
+        self._compat_rejected_until: float = 0.0
+        self._compat_rejections_suppressed: int = 0
 
     async def search(
         self,
@@ -63,25 +105,35 @@ class EbayPartsAdapter(BasePartsSupplierAdapter):
         """
         Searches eBay Parts & Accessories using compatibility_filter.
         Returns only parts tagged as compatible with the specific vehicle.
-        Falls back to keyword search if compatibility search returns 0 results.
+        Falls back to keyword search when eBay rejects the compatibility
+        request (vehicle keyword query first) or when it returns 0 results.
         """
         from app.adapters.ebay.client import EbayClient
         client = EbayClient()
 
-        # Primary: compatibility filter search (vehicle-specific)
+        # Primary: compatibility filter search (vehicle-specific).
+        # None = eBay rejected the request; [] = accepted but nothing found.
         search_method = "compatibility"
         results = await self._compatibility_search(
             client, part_name, make, model, year
         )
 
-        # Fallback: keyword search if compatibility returns nothing
+        if results is None:
+            # eBay rejected the compatibility request: name the vehicle in the
+            # query instead, same category, no compatibility filter.
+            search_method = "keyword_vehicle"
+            results = await self._keyword_search(
+                client, part_name, make, model, year=year
+            )
+
+        # Fallback: keyword search without the year if nothing found yet.
         # This handles cases where sellers haven't tagged compatibility,
         # which is common for older/rarer vehicles
         if not results:
             search_method = "keyword"
             logger.info(
-                "EbayPartsAdapter: compatibility search returned 0 for '%s' "
-                "%s %s %d — falling back to keyword search",
+                "EbayPartsAdapter: no vehicle-specific results for '%s' "
+                "%s %s %s — falling back to keyword search",
                 part_name, make, model, year,
             )
             results = await self._keyword_search(client, part_name, make, model)
@@ -122,48 +174,46 @@ class EbayPartsAdapter(BasePartsSupplierAdapter):
         normalised = re.sub(r"[^a-z0-9 ]", "", part_name.lower().strip())
 
         try:
-            for result in results:
-                existing = await session.execute(
-                    select(PartsPriceObservation).where(
-                        PartsPriceObservation.part_name_normalised == normalised,
-                        PartsPriceObservation.make == make,
-                        PartsPriceObservation.model == model,
-                        PartsPriceObservation.year == year,
-                        PartsPriceObservation.supplier == result.supplier,
-                        PartsPriceObservation.condition == result.condition,
-                        PartsPriceObservation.observed_date == today,
+            # Savepoint: a failed write must not roll back the estimator's session
+            async with session.begin_nested():
+                for result in results:
+                    existing = await session.execute(
+                        select(PartsPriceObservation).where(
+                            PartsPriceObservation.part_name_normalised == normalised,
+                            PartsPriceObservation.make == make,
+                            PartsPriceObservation.model == model,
+                            PartsPriceObservation.year == year,
+                            PartsPriceObservation.supplier == result.supplier,
+                            PartsPriceObservation.condition == result.condition,
+                            PartsPriceObservation.observed_date == today,
+                        )
                     )
+                    if existing.scalar_one_or_none() is not None:
+                        continue
+
+                    session.add(PartsPriceObservation(
+                        part_name=part_name,
+                        part_name_normalised=normalised,
+                        make=make,
+                        model=model,
+                        year=year,
+                        supplier=result.supplier,
+                        condition=result.condition,
+                        base_price_pence=result.base_price_pence,
+                        delivery_pence=result.delivery_pence,
+                        total_cost_pence=result.total_cost_pence,
+                        search_method=search_method,
+                        ebay_item_url=result.url or None,
+                        observed_date=today,
+                    ))
+
+                await session.flush()
+                logger.debug(
+                    "[PARTS_OBS] %d observation(s) — '%s' %s %s %d via %s",
+                    len(results), part_name, make, model, year, search_method,
                 )
-                if existing.scalar_one_or_none() is not None:
-                    continue
-
-                session.add(PartsPriceObservation(
-                    part_name=part_name,
-                    part_name_normalised=normalised,
-                    make=make,
-                    model=model,
-                    year=year,
-                    supplier=result.supplier,
-                    condition=result.condition,
-                    base_price_pence=result.base_price_pence,
-                    delivery_pence=result.delivery_pence,
-                    total_cost_pence=result.total_cost_pence,
-                    search_method=search_method,
-                    ebay_item_url=result.url or None,
-                    observed_date=today,
-                ))
-
-            await session.flush()
-            logger.debug(
-                "[PARTS_OBS] %d observation(s) — '%s' %s %s %d via %s",
-                len(results), part_name, make, model, year, search_method,
-            )
         except Exception as exc:
             logger.warning("[PARTS_OBS] Failed to record: %s", exc)
-            try:
-                await session.rollback()
-            except Exception:
-                pass
 
     async def _compatibility_search(
         self,
@@ -172,11 +222,17 @@ class EbayPartsAdapter(BasePartsSupplierAdapter):
         make: str,
         model: str,
         year: int,
-    ) -> list[PartResult]:
+    ) -> list[PartResult] | None:
         """
         Uses eBay compatibility_filter to find vehicle-specific parts.
         Only fires when make, model, and year are all known.
-        Returns empty list if vehicle data insufficient or API returns nothing.
+
+        Returns:
+            results (possibly empty) when eBay accepted the request;
+            [] when vehicle data is insufficient or the call failed for a
+            non-4xx reason (network, 5xx); None when eBay rejected the request
+            with a 4xx, now or within the rejection window. On None the caller
+            uses a vehicle keyword query.
         """
         # Skip compatibility search if vehicle data is incomplete
         if (
@@ -191,26 +247,30 @@ class EbayPartsAdapter(BasePartsSupplierAdapter):
             )
             return []
 
-        compatibility_filter = f"Year:{year},Make:{make},Model:{model}"
+        if time.monotonic() < self._compat_rejected_until:
+            self._compat_rejections_suppressed += 1
+            return None
 
-        params = {
-            "q": part_name,
-            "category_ids": EBAY_PARTS_CATEGORY,
-            "compatibility_filter": compatibility_filter,
-            "filter": "itemLocationCountry:GB,deliveryCountry:GB",
-            "sort": "price",
-            "limit": "10",
-        }
+        params = self.build_compatibility_params(part_name, make, model, year)
 
         try:
             data = await client.get("/item_summary/search", params)
-            items = data.get("itemSummaries", [])
-            logger.info(
-                "EbayPartsAdapter: compatibility search '%s' for %s %s %d "
-                "returned %d results",
-                part_name, make, model, year, len(items),
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            if status == 400:
+                self._note_compat_rejection(status, exc)
+                return None
+            if 400 < status < 500:
+                # Rate limit / auth: not a syntax rejection — fall back for this part only
+                logger.warning(
+                    "EbayPartsAdapter: compatibility search HTTP %d for '%s'", status, part_name
+                )
+                return None
+            logger.warning(
+                "EbayPartsAdapter: compatibility search failed for '%s': %s",
+                part_name, exc,
             )
-            return self._parse_items(items, part_name)
+            return []
         except Exception as exc:
             logger.warning(
                 "EbayPartsAdapter: compatibility search failed for '%s': %s",
@@ -218,26 +278,64 @@ class EbayPartsAdapter(BasePartsSupplierAdapter):
             )
             return []
 
+        items = data.get("itemSummaries", [])
+        logger.info(
+            "EbayPartsAdapter: compatibility search '%s' for %s %s %d "
+            "returned %d results",
+            part_name, make, model, year, len(items),
+        )
+        return self._parse_items(items, part_name)
+
+    @staticmethod
+    def build_compatibility_params(
+        part_name: str, make: str, model: str, year: int
+    ) -> dict:
+        """Query params for the compatibility_filter search."""
+        return {
+            "q": part_name,
+            "category_ids": EBAY_PARTS_CATEGORY,
+            "compatibility_filter": build_compatibility_filter(year, make, model),
+            "filter": UK_FILTER,
+            "sort": "price",
+            "limit": "10",
+        }
+
+    def _note_compat_rejection(self, status: int, exc: httpx.HTTPStatusError) -> None:
+        """
+        Records a 4xx from the compatibility call: one warning per rejection
+        window (with how many lookups were skipped in the previous one), then
+        the compatibility call is skipped until the window ends.
+        """
+        suppressed = self._compat_rejections_suppressed
+        self._compat_rejections_suppressed = 0
+        self._compat_rejected_until = time.monotonic() + COMPAT_REJECTION_WINDOW_SECONDS
+        try:
+            body = exc.response.text[:300]
+        except Exception:
+            body = ""
+        logger.warning(
+            "EbayPartsAdapter: eBay rejected the compatibility search (%d); "
+            "using vehicle keyword queries for the next %d min "
+            "(%d lookups skipped in the previous window). %s | %s",
+            status, COMPAT_REJECTION_WINDOW_SECONDS // 60, suppressed, exc, body,
+        )
+
     async def _keyword_search(
         self,
         client,
         part_name: str,
         make: str,
         model: str,
+        year: int | None = None,
     ) -> list[PartResult]:
         """
-        Fallback keyword search when compatibility search returns nothing.
-        Less precise but catches listings where sellers haven't tagged compatibility.
+        Keyword search in the parts category, without the compatibility filter.
+        With `year` the query names the full vehicle ("{part} {make} {model} {year}"),
+        used when eBay rejects the compatibility request. Without it, the
+        broader "{part} {make} {model}" query.
         """
-        query = f"{part_name} {make} {model}".strip()
-
-        params = {
-            "q": query,
-            "category_ids": EBAY_PARTS_CATEGORY,
-            "filter": "itemLocationCountry:GB,deliveryCountry:GB",
-            "sort": "price",
-            "limit": "10",
-        }
+        params = self.build_keyword_params(part_name, make, model, year)
+        query = params["q"]
 
         try:
             data = await client.get("/item_summary/search", params)
@@ -254,6 +352,21 @@ class EbayPartsAdapter(BasePartsSupplierAdapter):
             )
             return []
 
+    @staticmethod
+    def build_keyword_params(
+        part_name: str, make: str, model: str, year: int | None = None
+    ) -> dict:
+        """Query params for a keyword search (no compatibility filter)."""
+        terms = [part_name, make, model, str(year) if year else ""]
+        query = " ".join(t.strip() for t in terms if t and t.strip())
+        return {
+            "q": query,
+            "category_ids": EBAY_PARTS_CATEGORY,
+            "filter": UK_FILTER,
+            "sort": "price",
+            "limit": "10",
+        }
+
     def _parse_items(self, items: list[dict], part_name: str) -> list[PartResult]:
         """
         Parses eBay item summaries into PartResult objects.
@@ -263,7 +376,7 @@ class EbayPartsAdapter(BasePartsSupplierAdapter):
         for item in items:
             try:
                 base_price_pence = int(
-                    float(item["price"]["value"]) * 100
+                    round(float(item["price"]["value"]) * 100)
                 )
                 shipping_options = item.get("shippingOptions", [])
                 if shipping_options:

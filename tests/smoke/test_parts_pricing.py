@@ -225,7 +225,13 @@ async def test_5_ebay_uk_filter():
     from app.adapters.ebay.client import EbayClient
     from config import settings
 
-    settings.ebay_stub = False  # Use live code path
+    # The parts adapter's live path is gated on parts_stub / ebay_parts_live
+    # (not ebay_stub, which only governs listings ingestion). Earlier tests leave
+    # parts_stub=True, which silently routed this test to the stub adapter and
+    # no request was ever built.
+    saved = (settings.parts_stub, settings.ebay_parts_live)
+    settings.parts_stub = False
+    settings.ebay_parts_live = True
 
     adapter = EbayPartsAdapter()
 
@@ -255,8 +261,11 @@ async def test_5_ebay_uk_filter():
         return mock_response
 
     # Patch the get method on the EbayClient class
-    with patch.object(EbayClient, "get", new=mock_get):
-        results = await adapter.search("clutch kit", "BMW", "320d", 2015)
+    try:
+        with patch.object(EbayClient, "get", new=mock_get):
+            results = await adapter.search("clutch kit", "BMW", "320d", 2015)
+    finally:
+        settings.parts_stub, settings.ebay_parts_live = saved
 
     # Verify GB filter was included in the API call
     assert "filter" in captured_params, "eBay adapter must pass filter param"
@@ -269,8 +278,6 @@ async def test_5_ebay_uk_filter():
         assert r.supplier == "eBay"
 
     print(f"  ✓ Test 5 passed: {len(results)} results, filter={captured_params.get('filter')}")
-
-    settings.ebay_stub = True  # Reset
 
 
 # ─────────────────────────────────────────────

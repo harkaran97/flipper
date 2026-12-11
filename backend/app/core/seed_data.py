@@ -3,6 +3,13 @@ seed_data.py
 
 Pre-seeds common_problems, cars_common_problems, fault_parts, and user_settings
 tables. Safe to run multiple times — uses upsert pattern (insert if not exists).
+
+COMMON_PROBLEMS_SEED is the canonical fault taxonomy: the AI prompt lists these
+fault types and must pick one per fault (see services/fault_taxonomy.py). Every
+canonical fault has labour days and either a parts list (FAULT_PARTS_SEED) or,
+for non_start_unknown, a priors table of likely causes (NON_START_PRIORS).
+flood_damage deliberately has no parts list: flood cars are excluded at scoring.
+A fault outside this list is never given an invented cost — it is unpriced.
 """
 import logging
 
@@ -61,6 +68,39 @@ COMMON_PROBLEMS_SEED = [
      "description": "Fuel pump failure, HPFP, or fuel delivery issue"},
     {"fault_type": "cat_fault", "severity": "high",
      "description": "Catalytic converter theft, failure, or damage"},
+    # TASK_042 W2 — common UK spares-or-repair faults
+    {"fault_type": "non_start_unknown", "severity": "high",
+     "description": "Non-runner or won't start and the seller does not say why"},
+    {"fault_type": "timing_belt_failure", "severity": "critical",
+     "description": "Cambelt (timing belt) snapped, slipped, or overdue"},
+    {"fault_type": "dsg_mechatronic_failure", "severity": "high",
+     "description": "DSG / dual-clutch mechatronic unit failure, flashing gear display, no drive"},
+    {"fault_type": "alternator_failure", "severity": "medium",
+     "description": "Alternator not charging, battery light on"},
+    {"fault_type": "starter_motor_failure", "severity": "medium",
+     "description": "Starter motor clicks, jams, or does not turn the engine"},
+    {"fault_type": "battery_failure", "severity": "low",
+     "description": "Flat or dead 12V battery"},
+    {"fault_type": "coolant_leak", "severity": "medium",
+     "description": "Coolant leak from a hose, pipe, expansion tank, or housing"},
+    {"fault_type": "water_pump_failure", "severity": "medium",
+     "description": "Water pump leaking, noisy, or failed"},
+    {"fault_type": "radiator_failure", "severity": "medium",
+     "description": "Radiator leaking, blocked, or damaged"},
+    {"fault_type": "abs_fault", "severity": "medium",
+     "description": "ABS / traction warning light, wheel speed sensor fault"},
+    {"fault_type": "brake_fault", "severity": "medium",
+     "description": "Worn or seized brakes: discs, pads, calipers"},
+    {"fault_type": "exhaust_fault", "severity": "low",
+     "description": "Exhaust blowing, rotten silencer, or broken hanger"},
+    {"fault_type": "ac_fault", "severity": "low",
+     "description": "Air conditioning not cold: leak, compressor, or regas needed"},
+    {"fault_type": "airbag_srs_fault", "severity": "medium",
+     "description": "Airbag / SRS warning light, clock spring or sensor fault"},
+    {"fault_type": "mot_failure", "severity": "medium",
+     "description": "Failed or due MOT on routine items: tyres, brakes, lights, wipers"},
+    {"fault_type": "panel_damage", "severity": "medium",
+     "description": "Dented, scraped, or broken body panel (bumper, wing, door)"},
 ]
 
 LABOUR_DAYS_DEFAULTS = {
@@ -85,7 +125,60 @@ LABOUR_DAYS_DEFAULTS = {
     "engine_failure":       6.0,
     "fuel_pump_failure":    1.0,
     "cat_fault":            0.5,
+    "timing_belt_failure":  1.0,
+    "dsg_mechatronic_failure": 1.0,
+    "alternator_failure":   0.5,
+    "starter_motor_failure": 0.5,
+    "battery_failure":      0.25,
+    "coolant_leak":         0.5,
+    "water_pump_failure":   1.0,
+    "radiator_failure":     0.5,
+    "abs_fault":            0.5,
+    "brake_fault":          0.5,
+    "exhaust_fault":        0.5,
+    "ac_fault":             0.5,
+    "airbag_srs_fault":     0.5,
+    "mot_failure":          1.0,
+    "panel_damage":         2.0,
 }
+
+# Unknown-cause non-runners: what usually turns out to be wrong with a UK car
+# sold as "non runner" / "won't start" with no cause given. Probabilities sum
+# to 1. The expected repair is priced from each cause's own canonical parts
+# list and labour days (services/fault_taxonomy.expected_non_start_cost).
+NON_START_PRIORS = {
+    "battery_failure":       0.25,
+    "starter_motor_failure": 0.15,
+    "engine_failure":        0.13,
+    "fuel_pump_failure":     0.12,
+    "ecu_failure":           0.10,
+    "injector_failure":      0.08,
+    "timing_belt_failure":   0.07,
+    "timing_chain_failure":  0.05,
+    "alternator_failure":    0.05,
+}
+
+# Plain-English names for the causes, used in the fault explanation
+NON_START_CAUSE_LABELS = {
+    "battery_failure":       "battery",
+    "starter_motor_failure": "starter motor",
+    "engine_failure":        "replacement engine",
+    "fuel_pump_failure":     "fuel pump",
+    "ecu_failure":           "ECU or immobiliser fault",
+    "injector_failure":      "injectors",
+    "timing_belt_failure":   "cambelt",
+    "timing_chain_failure":  "timing chain",
+    "alternator_failure":    "alternator",
+}
+
+# Time to find out why it does not start, on top of the expected repair
+NON_START_DIAGNOSIS_DAYS = 0.5
+
+LABOUR_DAYS_DEFAULTS["non_start_unknown"] = round(
+    NON_START_DIAGNOSIS_DAYS
+    + sum(p * LABOUR_DAYS_DEFAULTS[cause] for cause, p in NON_START_PRIORS.items()),
+    2,
+)
 
 CARS_COMMON_PROBLEMS_SEED = [
     # BMW N47 diesel — notorious timing chain
@@ -301,6 +394,166 @@ FAULT_PARTS_SEED = [
     {"fault_type": "suspension_failure", "part_name": "Strut top mount",
      "part_category": "suspension", "quantity": "1-2",
      "notes": "Replace while strut is off", "is_consumable": False},
+    {"fault_type": "suspension_failure", "part_name": "Front lower control arm",
+     "part_category": "suspension", "quantity": "1",
+     "notes": "Bushes or ball joint worn — arm usually replaced complete", "is_consumable": False},
+
+    # Timing belt (cambelt) failure — belt kit with water pump
+    {"fault_type": "timing_belt_failure", "part_name": "Timing belt kit",
+     "part_category": "engine", "quantity": "1",
+     "notes": "Belt, tensioner and idlers", "is_consumable": False},
+    {"fault_type": "timing_belt_failure", "part_name": "Water pump",
+     "part_category": "cooling", "quantity": "1",
+     "notes": "Always replaced with the cambelt", "is_consumable": False},
+    {"fault_type": "timing_belt_failure", "part_name": "Coolant",
+     "part_category": "consumable", "quantity": "5L", "is_consumable": True},
+
+    # DSG mechatronic failure
+    {"fault_type": "dsg_mechatronic_failure", "part_name": "DSG mechatronic unit",
+     "part_category": "transmission", "quantity": "1",
+     "notes": "Reconditioned unit, coded to the car", "is_consumable": False},
+    {"fault_type": "dsg_mechatronic_failure", "part_name": "DSG gearbox oil",
+     "part_category": "consumable", "quantity": "1L", "is_consumable": True},
+
+    # Alternator failure
+    {"fault_type": "alternator_failure", "part_name": "Alternator",
+     "part_category": "electrical", "quantity": "1",
+     "notes": "New or remanufactured", "is_consumable": False},
+    {"fault_type": "alternator_failure", "part_name": "Auxiliary drive belt",
+     "part_category": "engine", "quantity": "1",
+     "notes": "Replace while off", "is_consumable": True},
+
+    # Starter motor failure
+    {"fault_type": "starter_motor_failure", "part_name": "Starter motor",
+     "part_category": "electrical", "quantity": "1",
+     "notes": "New or remanufactured", "is_consumable": False},
+
+    # Battery failure
+    {"fault_type": "battery_failure", "part_name": "Car battery",
+     "part_category": "electrical", "quantity": "1",
+     "notes": "Correct size / AGM if stop-start", "is_consumable": False},
+
+    # Coolant leak
+    {"fault_type": "coolant_leak", "part_name": "Coolant hose",
+     "part_category": "cooling", "quantity": "1-2",
+     "notes": "Leaking hose or pipe", "is_consumable": False},
+    {"fault_type": "coolant_leak", "part_name": "Coolant expansion tank",
+     "part_category": "cooling", "quantity": "1",
+     "notes": "Common crack point", "is_consumable": False},
+    {"fault_type": "coolant_leak", "part_name": "Coolant",
+     "part_category": "consumable", "quantity": "5L", "is_consumable": True},
+
+    # Water pump failure
+    {"fault_type": "water_pump_failure", "part_name": "Water pump",
+     "part_category": "cooling", "quantity": "1", "is_consumable": False},
+    {"fault_type": "water_pump_failure", "part_name": "Coolant",
+     "part_category": "consumable", "quantity": "5L", "is_consumable": True},
+
+    # Radiator failure
+    {"fault_type": "radiator_failure", "part_name": "Radiator",
+     "part_category": "cooling", "quantity": "1", "is_consumable": False},
+    {"fault_type": "radiator_failure", "part_name": "Coolant",
+     "part_category": "consumable", "quantity": "5L", "is_consumable": True},
+
+    # Overheating (cause not stated) — cooling system basics
+    {"fault_type": "overheating", "part_name": "Thermostat",
+     "part_category": "cooling", "quantity": "1", "is_consumable": False},
+    {"fault_type": "overheating", "part_name": "Water pump",
+     "part_category": "cooling", "quantity": "1", "is_consumable": False},
+    {"fault_type": "overheating", "part_name": "Coolant",
+     "part_category": "consumable", "quantity": "5L", "is_consumable": True},
+
+    # ABS fault
+    {"fault_type": "abs_fault", "part_name": "ABS wheel speed sensor",
+     "part_category": "brakes", "quantity": "1",
+     "notes": "Most common cause of the ABS light", "is_consumable": False},
+
+    # Brake fault
+    {"fault_type": "brake_fault", "part_name": "Brake discs",
+     "part_category": "brakes", "quantity": "1 pair",
+     "notes": "One axle", "is_consumable": False},
+    {"fault_type": "brake_fault", "part_name": "Brake pads",
+     "part_category": "brakes", "quantity": "1 set",
+     "notes": "One axle", "is_consumable": True},
+    {"fault_type": "brake_fault", "part_name": "Brake caliper",
+     "part_category": "brakes", "quantity": "1",
+     "notes": "Seized caliper", "is_consumable": False},
+    {"fault_type": "brake_fault", "part_name": "Brake fluid",
+     "part_category": "consumable", "quantity": "1L", "is_consumable": True},
+
+    # Exhaust fault
+    {"fault_type": "exhaust_fault", "part_name": "Rear exhaust silencer",
+     "part_category": "exhaust", "quantity": "1", "is_consumable": False},
+    {"fault_type": "exhaust_fault", "part_name": "Exhaust clamp and hanger kit",
+     "part_category": "exhaust", "quantity": "1", "is_consumable": True},
+
+    # Catalytic converter
+    {"fault_type": "cat_fault", "part_name": "Catalytic converter",
+     "part_category": "exhaust", "quantity": "1", "is_consumable": False},
+    {"fault_type": "cat_fault", "part_name": "Exhaust gasket set",
+     "part_category": "exhaust", "quantity": "1", "is_consumable": True},
+
+    # Air conditioning fault
+    {"fault_type": "ac_fault", "part_name": "Air conditioning compressor",
+     "part_category": "climate", "quantity": "1",
+     "notes": "Allow for compressor — regas alone often does not fix it", "is_consumable": False},
+    {"fault_type": "ac_fault", "part_name": "Air conditioning regas",
+     "part_category": "climate", "quantity": "1", "is_consumable": True},
+
+    # Airbag / SRS fault
+    {"fault_type": "airbag_srs_fault", "part_name": "Airbag clock spring",
+     "part_category": "electrical", "quantity": "1",
+     "notes": "Most common cause of the SRS light", "is_consumable": False},
+
+    # ECU failure
+    {"fault_type": "ecu_failure", "part_name": "Engine ECU",
+     "part_category": "electrical", "quantity": "1",
+     "notes": "Used or repaired unit", "is_consumable": False},
+    {"fault_type": "ecu_failure", "part_name": "ECU coding and immobiliser matching",
+     "part_category": "electrical", "quantity": "1",
+     "notes": "Needed for any replacement ECU", "is_consumable": False},
+
+    # Wiring fault
+    {"fault_type": "wiring_fault", "part_name": "Wiring loom repair kit",
+     "part_category": "electrical", "quantity": "1",
+     "notes": "Mostly labour — tracing the fault", "is_consumable": True},
+
+    # MOT failure set
+    {"fault_type": "mot_failure", "part_name": "Tyres",
+     "part_category": "wheels", "quantity": "2",
+     "notes": "Mid-range, correct size", "is_consumable": True},
+    {"fault_type": "mot_failure", "part_name": "Brake pads",
+     "part_category": "brakes", "quantity": "1 set", "is_consumable": True},
+    {"fault_type": "mot_failure", "part_name": "Headlight bulbs",
+     "part_category": "lighting", "quantity": "1 pair", "is_consumable": True},
+    {"fault_type": "mot_failure", "part_name": "Wiper blades",
+     "part_category": "consumable", "quantity": "1 pair", "is_consumable": True},
+
+    # Panel damage
+    {"fault_type": "panel_damage", "part_name": "Replacement body panel",
+     "part_category": "bodywork", "quantity": "1",
+     "notes": "Used colour-matched panel where possible", "is_consumable": False},
+    {"fault_type": "panel_damage", "part_name": "Paint and body consumables",
+     "part_category": "bodywork", "quantity": "1", "is_consumable": True},
+
+    # Accident damage — typical front-end hit
+    {"fault_type": "accident_damage", "part_name": "Front bumper",
+     "part_category": "bodywork", "quantity": "1", "is_consumable": False},
+    {"fault_type": "accident_damage", "part_name": "Headlight",
+     "part_category": "lighting", "quantity": "1", "is_consumable": False},
+    {"fault_type": "accident_damage", "part_name": "Front wing",
+     "part_category": "bodywork", "quantity": "1", "is_consumable": False},
+    {"fault_type": "accident_damage", "part_name": "Paint and body consumables",
+     "part_category": "bodywork", "quantity": "1", "is_consumable": True},
+
+    # Rust — sills
+    {"fault_type": "rust", "part_name": "Sill repair panel",
+     "part_category": "bodywork", "quantity": "2",
+     "notes": "Welded in", "is_consumable": False},
+    {"fault_type": "rust", "part_name": "Welding consumables",
+     "part_category": "consumable", "quantity": "1", "is_consumable": True},
+    {"fault_type": "rust", "part_name": "Underseal and rust treatment",
+     "part_category": "consumable", "quantity": "1", "is_consumable": True},
 ]
 
 
@@ -326,8 +579,13 @@ async def seed_reference_data(session: AsyncSession) -> None:
                 labour_days_default=LABOUR_DAYS_DEFAULTS.get(problem_data["fault_type"], 1.0),
             ))
             problems_created += 1
-        elif existing.labour_days_default == 1.0 and problem_data["fault_type"] in LABOUR_DAYS_DEFAULTS:
-            existing.labour_days_default = LABOUR_DAYS_DEFAULTS[problem_data["fault_type"]]
+        else:
+            if existing.labour_days_default == 1.0 and problem_data["fault_type"] in LABOUR_DAYS_DEFAULTS:
+                existing.labour_days_default = LABOUR_DAYS_DEFAULTS[problem_data["fault_type"]]
+            # Row first created by the retired AI-novel-fault path: adopt the canonical text
+            if existing.description.startswith("AI-detected fault:"):
+                existing.description = problem_data["description"]
+                existing.severity = problem_data["severity"]
 
     await session.flush()
     logger.info("Common problems seeded: %d new (of %d total)",

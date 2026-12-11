@@ -75,7 +75,7 @@ class EbaySoldAdapter(BaseSoldAdapter):
                 year_m = _YEAR_RE.search(title)
                 listings.append(SoldListing(
                     title=title,
-                    sold_price_pence=int(float(price_value) * 100),
+                    sold_price_pence=round(float(price_value) * 100),
                     year=int(year_m.group(1)) if year_m else 0,
                     make=make,
                     model=model,
@@ -86,12 +86,32 @@ class EbaySoldAdapter(BaseSoldAdapter):
                 logger.warning("Skipping malformed eBay comparable: %s", e)
         return listings
 
-    async def fetch_vehicle_details(self, item_id: str) -> tuple[int | None, int | None]:
-        """(year, mileage) from a listing's full item specifics; (None, None) on failure."""
+    async def fetch_comparable_details(self, item_id: str) -> dict | None:
+        """
+        A comparable's item specifics, from the full item: year, mileage, make, model
+        (eBay's Model text, which often carries the variant), engine_cc, fuel_type,
+        transmission, plus the item title. None on failure.
+        """
         try:
             item = await self._client.get_item(item_id)
         except Exception as exc:
             logger.warning("eBay item details failed for %s: %s", item_id, exc)
-            return None, None
+            return None
         vehicle, _missing = extract_vehicle_from_item(item)
-        return (vehicle.get("year") or None), vehicle.get("mileage")
+        return {
+            "year": vehicle.get("year") or None,
+            "mileage": vehicle.get("mileage"),
+            "make": vehicle.get("make"),
+            "model": vehicle.get("model"),
+            "engine_cc": vehicle.get("engine_cc"),
+            "fuel_type": vehicle.get("fuel_type"),
+            "transmission": vehicle.get("transmission"),
+            "title": item.get("title", ""),
+        }
+
+    async def fetch_vehicle_details(self, item_id: str) -> tuple[int | None, int | None]:
+        """(year, mileage) from a listing's full item specifics; (None, None) on failure."""
+        details = await self.fetch_comparable_details(item_id)
+        if not details:
+            return None, None
+        return details["year"], details["mileage"]
