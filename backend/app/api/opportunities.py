@@ -446,6 +446,43 @@ async def get_opportunity_detail(
     )
 
 
+def _money(pence: int | None) -> str:
+    return f"£{round((pence or 0) / 100):,}"
+
+
+def price_sentence(evidence: dict) -> str | None:
+    """
+    How the value was worked out, for the app: sold prices, sold + asking prices, or
+    asking prices less the ask-to-sale discount. None for a model-curve estimate (the
+    app explains that itself) or a factor of 1.
+    """
+    basis = evidence.get("price_basis") or "asking"
+    value = evidence.get("median_value_pence")
+    if value is None:
+        value = round((evidence.get("median_asking_pence") or 0) * (evidence.get("factor") or 1.0))
+    sold = (evidence.get("sold_count") or 0)
+    probably = (evidence.get("probably_sold_count") or 0)
+    asking = (evidence.get("asking_count") or 0)
+    if basis == "sold":
+        return f"{sold} cars like this sold recently; the middle sale price was about {_money(value)}."
+    if basis == "mixed":
+        parts = []
+        if sold:
+            parts.append(f"{sold} recent {'sale' if sold == 1 else 'sales'}")
+        if probably:
+            parts.append(f"{probably} {'car' if probably == 1 else 'cars'} that probably sold")
+        if asking:
+            parts.append(f"{asking} {'car' if asking == 1 else 'cars'} still for sale")
+        return (f"We combined {' and '.join(parts)}, counting real sales most, "
+                f"so we expect about {_money(value)}.")
+    if evidence.get("widening_step") == "model curve":
+        return None
+    pct = round((1 - (evidence.get("factor") or 1.0)) * 100)
+    if pct <= 0:
+        return None
+    return f"Cars usually sell for about {pct}% less than they're advertised for, so we expect about {_money(value)}."
+
+
 def _valuation_breakdown(evidence: dict | None) -> ValuationBreakdown | None:
     """Build the app's 'See the N cars' data from the stored evidence snapshot."""
     if not evidence or not evidence.get("used"):
@@ -457,12 +494,18 @@ def _valuation_breakdown(evidence: dict | None) -> ValuationBreakdown | None:
             used=[ComparableCar(**{
                 **{k: c.get(k) for k in ComparableCar.model_fields},
                 "spec_line": spec_line(c.get("variant"), c.get("engine_cc"), c.get("fuel"),
-                                       c.get("transmission"), c.get("year"), c.get("mileage")),
+                                       c.get("transmission"), c.get("year"), c.get("mileage"),
+                                       generation=c.get("generation"), trim=c.get("trim")),
             }) for c in evidence["used"]],
             ignored=evidence.get("ignored") or {},
             disagree=bool(evidence.get("disagree")),
             widening_step=evidence.get("widening_step"),
             curve=evidence.get("curve"),
+            price_basis=evidence.get("price_basis") or "asking",
+            sold_count=evidence.get("sold_count") or 0,
+            probably_sold_count=evidence.get("probably_sold_count") or 0,
+            asking_count=evidence.get("asking_count") or 0,
+            price_sentence=price_sentence(evidence),
         )
     except Exception as exc:
         logger.warning("Could not read valuation evidence: %s", exc)

@@ -1,5 +1,13 @@
+"""
+main.py
+
+Flipper's FastAPI app: API routers, the mobile web app, startup (tables, reference
+data, event workers) and the background loops — the daily eBay ingestion poll
+(workers/ingestion_worker.py) and the daily sold-price tracker (services/sold_tracker.py).
+"""
 import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -44,6 +52,40 @@ logger = logging.getLogger(__name__)
 
 bus = EventBus()
 
+SOLD_TRACKER_HOUR_UTC = 6   # before the 09:00 ingestion poll, so the day's valuations see it
+
+
+def next_sold_tracker_run(now: datetime | None = None) -> datetime:
+    """The next SOLD_TRACKER_HOUR_UTC:00 UTC (tomorrow when already past today's)."""
+    now = now or datetime.now(timezone.utc)
+    candidate = now.replace(hour=SOLD_TRACKER_HOUR_UTC, minute=0, second=0, microsecond=0)
+    if now >= candidate:
+        candidate += timedelta(days=1)
+    return candidate
+
+
+async def sold_tracker_loop() -> None:
+    """
+    Runs services/sold_tracker.run_sold_tracker once a day with its own session.
+    Catches every exception inside the loop (scheduling included) so the task can never
+    die silently; after a failure it waits an hour before rescheduling.
+    """
+    from app.core.database import AsyncSessionLocal
+    from app.services.sold_tracker import run_sold_tracker
+
+    while True:
+        try:
+            next_run = next_sold_tracker_run()
+            wait_seconds = max(0.0, (next_run - datetime.now(timezone.utc)).total_seconds())
+            logger.info("[SOLD TRACKER] next run %s", next_run.strftime("%Y-%m-%dT%H:%M:%SZ"))
+            await asyncio.sleep(wait_seconds)
+            async with AsyncSessionLocal() as session:
+                stats = await run_sold_tracker(session)
+            logger.info("[SOLD TRACKER] daily run complete: %s", stats)
+        except Exception as e:
+            logger.error("[SOLD TRACKER] loop failed: %s", e, exc_info=True)
+            await asyncio.sleep(3600)
+
 
 @app.on_event("startup")
 async def startup():
@@ -82,3 +124,6 @@ async def startup():
     from app.workers.ingestion_worker import start_ingestion_worker
     asyncio.create_task(start_ingestion_worker(bus))
     logger.info("Ingestion worker scheduled")
+
+    asyncio.create_task(sold_tracker_loop())
+    logger.info("Sold tracker scheduled (daily %02d:00 UTC)", SOLD_TRACKER_HOUR_UTC)
