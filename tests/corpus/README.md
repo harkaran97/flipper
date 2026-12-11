@@ -100,3 +100,180 @@ python3 -m pytest tests/unit/test_identity_corpus.py -q -s
 - A **dangerous** error is a perf_badge mismatch where the gold car or the decoded car is
   hot/super. An example is a Golf R decoded as an R-Line, or the reverse. The pytest
   requires zero dangerous errors.
+
+## Naming reconciliation (round 2)
+
+The catalogue (`backend/app/services/vehicle_identity/catalogue/*.py`) is the authority
+on naming. Wherever a gold label meant the **same real thing** as a catalogue entry under
+a different name, the catalogue slug became the primary label. The old slug was kept in
+the matching `_alt` list, so both are still accepted.
+
+How each kind was matched:
+- **Generations** were matched by UK year range, against my own generation boundaries
+  (overlap of at least 60%).
+- **Trims** were switched only when one of the row's existing `_alt` slugs was a
+  catalogue trim.
+
+No label was moved to agree with a decoder output that is actually wrong. A wrong
+generation, a wrong perf badge, or a replica read as the real car all stay as failures.
+
+Effect, measured with the same decoder snapshot (the decoder was being edited while this
+ran, so absolute numbers move; the before/after pair is like for like):
+
+| | before | after |
+|---|---|---|
+| critical accuracy | 0.872 | 0.917 |
+| generation accuracy | 0.837 | 0.899 |
+| model accuracy | 0.983 | 0.984 |
+| trim accuracy | 0.932 | 0.933 |
+| perf_badge accuracy | 0.989 | 0.991 |
+| dangerous errors | 16 | 13 |
+
+The dangerous count fell for two reasons:
+- The GR Yaris is now filed as trim `gr-yaris`, as the catalogue does.
+- The Evo is now filed as `lancer` with an Evo trim, as the catalogue does.
+
+The 13 that remain are decoder misses or misreads, for example:
+- "16v" read as a trim;
+- 130i, glued badges and bare "Clio RS" not recognised;
+- "XC 60 T5 R-Design" decoded as an 850 T5-R.
+
+### Changes (field: old → new, rows, reason)
+
+- `alfa-romeo/giulietta` trim: `cloverleaf` → `quadrifoglio-verde` (3 rows): catalogue slug for the same trim.
+- `alfa-romeo/mito` trim: `cloverleaf` → `quadrifoglio-verde` (1 row): catalogue slug for the same trim.
+- `audi/q3` trim: `rs-q3` → `rsq3` (2 rows): catalogue slug for the same trim.
+- `bmw/2-series` generation: `f87` → `f22` (1 row): M2 F87 belongs to 2 Series F22 family in catalogue.
+- `bmw/2-series` model: `m2` → `2-series` (1 row): catalogue files the M2 as a perf trim of the 2 Series.
+- `bmw/2-series` trim: `competition` → `m2-competition` (1 row): M2 Competition is trim m2-competition in the catalogue.
+- `citroen/ds3` trim: `dsport-plus` → `dsport` (4 rows): catalogue slug for the same trim.
+- `fiat/500` trim: `by-gucci` → `gucci` (1 row): catalogue slug for the same trim.
+- `ford/mondeo` trim: `st` → `st220` (3 rows): catalogue slug for the same trim.
+- `honda/cr-v` generation: `mk2` → `rd5` (1 row): same generation: my 2002-2006 = catalogue 2002-2006.
+- `honda/cr-v` generation: `mk3` → `re` (1 row): same generation: my 2007-2012 = catalogue 2007-2012.
+- `honda/cr-v` generation: `mk4` → `rm` (1 row): same generation: my 2012-2018 = catalogue 2012-2018.
+- `honda/cr-v` generation: `mk5` → `rw` (2 rows): same generation: my 2018-2025 = catalogue 2018-2023.
+- `honda/jazz` generation: `mk1` → `gd` (3 rows): same generation: my 2002-2008 = catalogue 2002-2008.
+- `honda/jazz` generation: `mk2` → `ge` (1 row): same generation: my 2008-2015 = catalogue 2008-2015.
+- `honda/jazz` generation: `mk3` → `gk` (1 row): same generation: my 2015-2020 = catalogue 2015-2020.
+- `honda/jazz` generation: `mk4` → `gr` (2 rows): same generation: my 2020-2025 = catalogue 2020-2026.
+- `hyundai/i20` generation: `mk1` → `pb` (3 rows): same generation: my 2009-2014 = catalogue 2009-2014.
+- `hyundai/i20` generation: `mk2` → `gb` (1 row): same generation: my 2015-2020 = catalogue 2015-2020.
+- `hyundai/i20` generation: `mk3` → `bc3` (1 row): same generation: my 2020-2025 = catalogue 2020-2026.
+- `hyundai/i30` generation: `mk1` → `fd` (5 rows): catalogue slug for the same generation.
+- `hyundai/i30` generation: `mk2` → `gd` (2 rows): catalogue slug for the same generation.
+- `hyundai/i30` generation: `mk3` → `pd` (8 rows): catalogue slug for the same generation.
+- `hyundai/tucson` generation: `mk3` → `tl` (3 rows): same generation: my 2015-2020 = catalogue 2015-2020.
+- `hyundai/tucson` generation: `mk4` → `nx4` (5 rows): same generation: my 2020-2025 = catalogue 2021-2026.
+- `kia/ceed` trim: `1` → `grade-1` (1 row): catalogue slug for the same trim.
+- `kia/ceed` trim: `2` → `grade-2` (1 row): catalogue slug for the same trim.
+- `kia/ceed` trim: `3` → `grade-3` (3 rows): catalogue slug for the same trim.
+- `kia/ceed` trim: `4` → `grade-4` (2 rows): catalogue slug for the same trim.
+- `kia/picanto` generation: `mk1` → `sa` (1 row): same generation: my 2004-2011 = catalogue 2004-2011.
+- `kia/picanto` generation: `mk2` → `ta` (3 rows): same generation: my 2011-2017 = catalogue 2011-2017.
+- `kia/picanto` generation: `mk3` → `ja` (3 rows): same generation: my 2017-2025 = catalogue 2017-2026.
+- `kia/picanto` trim: `1` → `grade-1` (3 rows): catalogue slug for the same trim.
+- `kia/picanto` trim: `2` → `grade-2` (2 rows): catalogue slug for the same trim.
+- `kia/picanto` trim: `3` → `grade-3` (2 rows): catalogue slug for the same trim.
+- `kia/sportage` generation: `mk3` → `sl` (4 rows): same generation: my 2010-2016 = catalogue 2010-2016.
+- `kia/sportage` generation: `mk4` → `ql` (4 rows): same generation: my 2016-2021 = catalogue 2016-2021.
+- `kia/sportage` generation: `mk5` → `nq5` (4 rows): same generation: my 2022-2025 = catalogue 2021-2026.
+- `kia/sportage` trim: `4` → `grade-4` (1 row): catalogue slug for the same trim.
+- `land-rover/freelander` generation: `mk1` → `l314` (3 rows): same generation: my 1997-2006 = catalogue 1997-2006.
+- `land-rover/freelander` generation: `mk2` → `l359` (1 row): catalogue slug for the same generation.
+- `lexus/is` generation: `mk2` → `xe20` (2 rows): catalogue slug for the same generation.
+- `mazda/mazda3` generation: `mk1` → `bk` (1 row): catalogue slug for the same generation.
+- `mazda/mazda3` generation: `mk4` → `bp` (2 rows): catalogue slug for the same generation.
+- `mercedes-benz/sprinter` generation: `w901` → `t1n` (6 rows): catalogue slug for the same generation.
+- `mercedes-benz/sprinter` generation: `w906` → `ncv3` (4 rows): catalogue slug for the same generation.
+- `mini/countryman` trim: `cooper-s-e` → `cooper-se` (1 row): catalogue slug for the same trim.
+- `mini/hatch` generation: `r53` → `r50` (11 rows): catalogue slug for the same generation.
+- `mitsubishi/l200` generation: `mk5` → `kl` (1 row): same generation: my 2015-2019 = catalogue 2015-2024.
+- `mitsubishi/lancer` generation: `evo-ix` → `ct` (1 row): Lancer chassis code for that Evo.
+- `mitsubishi/lancer` generation: `evo-vi` → `cn-cp` (1 row): Lancer chassis code for that Evo.
+- `mitsubishi/lancer` generation: `evo-x` → `cz` (1 row): Lancer chassis code for that Evo.
+- `mitsubishi/lancer` model: `lancer-evolution` → `lancer` (3 rows): catalogue files the Evo as perf trims of the Lancer.
+- `mitsubishi/lancer` trim: `None` → `evo-vi` (1 row): Evo generation shown = catalogue Evo trim.
+- `mitsubishi/outlander` generation: `mk2` → `cw` (1 row): same generation: my 2007-2012 = catalogue 2007-2012.
+- `porsche/911` perf_badge_alt: `None` → `carrera` (1 row): base Carrera accepted as its own badge, like Carrera S.
+- `porsche/cayenne` generation: `958` → `92a` (2 rows): catalogue slug for the same generation.
+- `renault/clio` generation: `mk2` → `clio-2` (5 rows): catalogue slug for the same generation.
+- `renault/clio` generation: `mk3` → `clio-3` (9 rows): catalogue slug for the same generation.
+- `renault/clio` generation: `mk4` → `clio-4` (5 rows): catalogue slug for the same generation.
+- `renault/clio` generation: `mk5` → `clio-5` (6 rows): catalogue slug for the same generation.
+- `renault/clio` trim: `renaultsport` → `rs-200` (2 rows): catalogue slug for the same trim.
+- `renault/clio` trim: `renaultsport` → `rs-182` (1 row): catalogue slug for the same trim.
+- `renault/megane` generation: `mk2` → `megane-2` (3 rows): catalogue slug for the same generation.
+- `renault/megane` generation: `mk3` → `megane-3` (5 rows): catalogue slug for the same generation.
+- `renault/megane` generation: `mk4` → `megane-4` (2 rows): catalogue slug for the same generation.
+- `renault/megane` trim: `renaultsport` → `rs-225` (1 row): catalogue slug for the same trim.
+- `renault/megane` trim: `renaultsport` → `rs-265` (1 row): catalogue slug for the same trim.
+- `seat/ibiza` generation: `mk3` → `6l` (4 rows): catalogue slug for the same generation.
+- `seat/ibiza` generation: `mk4` → `6j` (3 rows): catalogue slug for the same generation.
+- `seat/ibiza` generation: `mk5` → `kj` (2 rows): catalogue slug for the same generation.
+- `seat/leon` generation: `mk1` → `1m` (2 rows): catalogue slug for the same generation.
+- `seat/leon` generation: `mk2` → `1p` (3 rows): catalogue slug for the same generation.
+- `seat/leon` generation: `mk3` → `5f` (4 rows): catalogue slug for the same generation.
+- `seat/leon` generation: `mk4` → `kl` (4 rows): catalogue slug for the same generation.
+- `skoda/fabia` generation: `mk2` → `5j` (1 row): catalogue slug for the same generation.
+- `skoda/fabia` generation: `mk3` → `nj` (3 rows): catalogue slug for the same generation.
+- `skoda/fabia` generation: `mk4` → `pj` (2 rows): catalogue slug for the same generation.
+- `skoda/octavia` generation: `mk1` → `1u` (4 rows): catalogue slug for the same generation.
+- `skoda/octavia` generation: `mk2` → `1z` (4 rows): catalogue slug for the same generation.
+- `skoda/octavia` generation: `mk3` → `5e` (4 rows): catalogue slug for the same generation.
+- `skoda/octavia` generation: `mk4` → `nx` (4 rows): catalogue slug for the same generation.
+- `skoda/superb` generation: `mk2` → `3t` (1 row): same generation: my 2008-2015 = catalogue 2008-2015.
+- `skoda/superb` generation: `mk3` → `3v` (3 rows): same generation: my 2015-2023 = catalogue 2015-2023.
+- `smart/fortwo` generation: `450` → `w450` (3 rows): catalogue slug for the same generation.
+- `smart/fortwo` generation: `451` → `w451` (3 rows): catalogue slug for the same generation.
+- `subaru/forester` generation: `mk2` → `sg` (2 rows): catalogue slug for the same generation.
+- `subaru/forester` generation: `mk3` → `sh` (2 rows): catalogue slug for the same generation.
+- `subaru/forester` generation: `mk5` → `sk` (2 rows): catalogue slug for the same generation.
+- `subaru/impreza` generation: `mk1` → `classic` (1 row): same generation: my 1993-2000 = catalogue 1993-2000.
+- `subaru/impreza` generation: `mk2` → `blobeye` (5 rows): catalogue splits Impreza GD by facelift; picked from title/year.
+- `subaru/impreza` generation: `mk2` → `hawkeye` (1 row): catalogue splits Impreza GD by facelift; picked from title/year.
+- `subaru/impreza` generation: `mk3` → `gr-gv` (1 row): same generation: my 2007-2014 = catalogue 2007-2014.
+- `suzuki/jimny` generation: `mk3` → `sn` (2 rows): same generation: my 1998-2018 = catalogue 1998-2018.
+- `suzuki/jimny` generation: `mk4` → `jb74` (1 row): same generation: my 2018-2025 = catalogue 2018-2026.
+- `toyota/auris` generation: `mk2` → `e180` (1 row): same generation: my 2012-2019 = catalogue 2013-2019.
+- `toyota/aygo` generation: `mk1` → `ab10` (3 rows): same generation: my 2005-2014 = catalogue 2005-2014.
+- `toyota/aygo` generation: `mk2` → `ab40` (5 rows): same generation: my 2014-2022 = catalogue 2014-2022.
+- `toyota/hilux` generation: `mk7` → `an10` (1 row): same generation: my 2005-2016 = catalogue 2005-2016.
+- `toyota/prius` generation: `mk2` → `nhw20` (1 row): same generation: my 2004-2009 = catalogue 2004-2009.
+- `toyota/prius` generation: `mk4` → `xw50` (2 rows): same generation: my 2016-2022 = catalogue 2016-2022.
+- `toyota/rav4` generation: `mk2` → `xa20` (1 row): same generation: my 2000-2005 = catalogue 2000-2005.
+- `toyota/rav4` generation: `mk3` → `xa30` (3 rows): same generation: my 2006-2012 = catalogue 2006-2012.
+- `toyota/rav4` generation: `mk4` → `xa40` (2 rows): same generation: my 2013-2018 = catalogue 2013-2018.
+- `toyota/rav4` generation: `mk5` → `xa50` (2 rows): same generation: my 2019-2025 = catalogue 2019-2026.
+- `toyota/yaris` generation: `None` → `xp210` (3 rows): GR Yaris only exists on XP210.
+- `toyota/yaris` generation: `mk1` → `xp10` (1 row): same generation: my 1999-2005 = catalogue 1999-2005.
+- `toyota/yaris` generation: `mk2` → `xp90` (2 rows): same generation: my 2005-2011 = catalogue 2006-2011.
+- `toyota/yaris` generation: `mk3` → `xp130` (3 rows): same generation: my 2011-2020 = catalogue 2011-2020.
+- `toyota/yaris` generation: `mk4` → `xp210` (5 rows): same generation: my 2020-2025 = catalogue 2020-2026.
+- `toyota/yaris` model: `gr-yaris` → `yaris` (3 rows): catalogue files the GR Yaris as trim gr-yaris of the Yaris.
+- `toyota/yaris` trim: `circuit-pack` → `gr-yaris` (2 rows): GR Yaris = catalogue perf trim gr-yaris (pack name kept as alt).
+- `toyota/yaris` trim: `convenience-pack` → `gr-yaris` (1 row): GR Yaris = catalogue perf trim gr-yaris (pack name kept as alt).
+- `vauxhall/corsa` trim: `vxr-nurburgring` → `nurburgring` (1 row): catalogue slug for the same trim.
+- `volkswagen/golf` trim: `edition-30` → `gti-edition-30` (4 rows): catalogue slug for the same trim.
+- `volkswagen/golf` trim: `edition-35` → `gti-edition-35` (2 rows): catalogue slug for the same trim.
+- `volkswagen/golf` trim: `v6` → `v6-4motion` (2 rows): catalogue slug for the same trim.
+
+Manual follow-ups:
+- `subaru/impreza` blobeye/hawkeye rows: where the facelift was clear from the title or
+  year, the other facelift slugs were removed from `generation_alt`.
+- `ford/mondeo` bare "MONDEO ST" row: `st-tdci` was added to `trim_alt` and
+  `perf_badge_alt`. A bare "ST" on a Mk3 Mondeo can be the ST220 or the ST TDCi.
+
+### Left unchanged (catalogue gaps, not naming)
+
+These gold trims have no catalogue counterpart, so they still score as misses:
+- `bmw/1-series` 130i;
+- `hyundai/i20` sport; `hyundai/i30` go and s;
+- `volkswagen/golf-plus` sel;
+- `nissan/navara` n-guard; `nissan/qashqai` se;
+- `toyota/aygo` plus and x;
+- `porsche/911`, `cayenne` and `boxster` badge-class differences (accepted through
+  `perf_badge_alt` rather than relabelled);
+- `renault/clio` and `megane` titles that say only "RS" or "Renaultsport" with no
+  number. The catalogue only has numbered `rs-NNN` trims, and the number cannot be
+  read from such a title.
