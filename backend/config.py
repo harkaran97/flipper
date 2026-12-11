@@ -39,6 +39,18 @@ class Settings(BaseSettings):
     valuation_index_days: int = 30     # an equivalent's comparables are re-searched at most monthly
     valuation_nearest_max: int = 12    # nearest-mileage comparables used from the index per car
 
+    # Sold prices (adapters/ebay/insights.py + services/sold_tracker.py)
+    ebay_insights_enabled: bool = False      # Marketplace Insights is a restricted API — on only once approved
+    ebay_insights_lookback_days: int = 90    # sold items searched back this far
+    ebay_insights_max_models_per_run: int = 20  # Insights calls per sold-tracker run (one per make/model)
+    sold_tracker_absent_days: int = 3        # a comparable unseen this long (its model seen since) has ended
+    sold_tracker_relist_days: int = 21       # same car reappearing under a new URL within this → relisted
+    sold_tracker_lookback_days: int = 120    # comparable_listings rows older than this are not tracked
+    sold_tracker_verify_enabled: bool = False  # confirm endings with eBay Browse getItem
+    sold_tracker_verify_max: int = 50        # getItem calls per sold-tracker run
+    delisted_to_sale_factor: float = 0.95    # "probably sold" listings sold close to their last asking price
+    sold_basis_min_sold: int = 5             # matched sold cars needed to value on sold prices alone
+
     # Parts pricing service
     parts_stub: bool = True           # master override — True forces ALL adapters to stub
     ebay_parts_live: bool = False     # when True AND parts_stub=False, eBay parts runs live

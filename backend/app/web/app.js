@@ -306,17 +306,25 @@
     const n = v.used.length;
     const pct = Math.round((1 - v.factor) * 100);
     const curve = v.widening_step === "model curve";
-    const explain = (curve
-      ? `We expect a car like this to be advertised for about ${money(v.median_asking_pence)}.`
-      : `The middle asking price of ${n} similar ${plural(n, "car", "cars")} for sale is ${money(v.median_asking_pence)}.`)
-      + (pct > 0 ? ` Cars usually sell for about ${pct}% less than they're advertised for, so we expect about ${money(d.market_value_pence)}.` : "");
+    // Sold / mixed price basis: the API's sentence says it all (sales, not asking prices)
+    const soldBasis = v.price_basis === "sold" || v.price_basis === "mixed";
+    const askingSentence = v.price_sentence
+      || (pct > 0 ? `Cars usually sell for about ${pct}% less than they're advertised for, so we expect about ${money(d.market_value_pence)}.` : "");
+    const explain = soldBasis && v.price_sentence
+      ? v.price_sentence
+      : (curve
+        ? `We expect a car like this to be advertised for about ${money(v.median_asking_pence)}.`
+        : `The middle asking price of ${n} similar ${plural(n, "car", "cars")} for sale is ${money(v.median_asking_pence)}.`)
+        + (askingSentence ? ` ${askingSentence}` : "");
     // used[] is sorted by price; mark the middle one (two for an even count)
-    // (no middle for a model-curve estimate: its value isn't the middle price)
-    const mids = curve ? [] : n % 2 ? [Math.floor(n / 2)] : [n / 2 - 1, n / 2];
+    // (no middle for a model-curve or sold/mixed estimate: its value isn't the middle price)
+    const mids = curve || soldBasis ? [] : n % 2 ? [Math.floor(n / 2)] : [n / 2 - 1, n / 2];
+    const SOLD_TAG = { sold: "Sold", ended_probably_sold: "Probably sold", asking: "For sale" };
     const rows = v.used.map((c, i) => {
-      // Spec line from the API, e.g. "120d · 2.0 diesel · manual · 2012 · 78,000 miles"
-      const meta = c.spec_line
-        || [c.year, c.mileage ? `${c.mileage.toLocaleString("en-GB")} miles` : null].filter(Boolean).join(" · ");
+      // Spec line from the API, e.g. "Mk6 · GT · 2.0 diesel · manual · 2010 · 78,000 miles"
+      const meta = [soldBasis ? SOLD_TAG[c.end_reason] : null, c.spec_line
+        || [c.year, c.mileage ? `${c.mileage.toLocaleString("en-GB")} miles` : null].filter(Boolean).join(" · ")]
+        .filter(Boolean).join(" · ");
       return `<a class="comp ${mids.includes(i) ? "mid" : ""}" href="${esc(c.url)}" target="_blank" rel="noopener">
         <span><span class="src">${esc(c.source_label)}</span>${esc(c.title)}${meta ? `<small class="spec">${esc(meta)}</small>` : ""}${mids.includes(i) ? '<small class="mid-label">middle price</small>' : ""}</span>
         <b>${money(c.price_pence)}</b></a>`;
@@ -326,8 +334,8 @@
     const ignored = ignoredTotal
       ? `<p class="ignored">We ignored ${ignoredTotal} ${plural(ignoredTotal, "other", "others")}: ${ignoredEntries.map(([why, k]) => `${k} ${why}`).join(", ")}.</p>` : "";
     const widened = {
-      "year ±2": "Too few exact matches, so we included cars up to 2 years older or newer.",
-      "engine ±20%": "Too few exact matches, so we included cars up to 2 years apart and slightly different engine sizes.",
+      close: "Too few exact matches, so we included very similar cars: up to 2 years apart, a slightly different engine or gearbox, or a neighbouring trim level.",
+      loose: "Too few close matches, so we included the nearest versions of this model: up to 3 years apart or a different trim level.",
       "model curve": `Too few cars like this for sale, so we estimated from ${n} ${plural(n, "car", "cars")} of the same model across different years and mileages.`,
     }[v.widening_step];
     const widenedHtml = widened ? `<p class="ignored">${esc(widened)}</p>` : "";

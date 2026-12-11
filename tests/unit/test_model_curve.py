@@ -17,7 +17,7 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../backend"))
 
 from app.services.comparables import Comparable, value_from_snapshot
-from app.services.equivalents import Spec
+from app.services.equivalents import spec_of
 from app.services.model_curve import (
     CURVE_STEP,
     apply_model_curve,
@@ -27,8 +27,9 @@ from app.services.model_curve import (
 )
 
 FACTOR = 0.90
-SUBJECT = Spec(make="bmw", model="1 series", variant="120d", engine_cc=1995, fuel="diesel",
-               transmission="manual", year=2013, performance=False)
+SUBJECT = spec_of({"make": "BMW", "model": "1 Series", "year": 2015, "engine_cc": 1995, "fuel_type": "Diesel",
+                   "transmission": "Manual"}, "2015 BMW 1 Series 120d")
+YEARS = range(2012, 2019)   # F20 years: a 2010 E87 is a different generation and never on the curve
 SELF_URL = "https://www.ebay.co.uk/itm/999000999"
 
 
@@ -39,13 +40,14 @@ def true_price(year: int, mileage: int, base: float = 900_000, age_slope=-0.08, 
 
 def car(i, year, mileage, price=None, *, fuel="diesel", engine=1995, perf=False, title=None,
         url=None, make="BMW", model="1 Series"):
+    """`perf` is a stored flag the curve must ignore (identities are re-decoded from the title)."""
     c = Comparable(title=title or f"BMW 1 Series 120d {year} FSH", url=url or f"https://www.ebay.co.uk/itm/{1000 + i}",
                    price_pence=price if price is not None else true_price(year, mileage), source="ebay.co.uk",
                    year=year, mileage=mileage, engine_cc=engine, fuel=fuel, performance=perf, origin="ebay")
     return (c, make, model)
 
 
-def grid(n=14, years=range(2010, 2017), **kw):
+def grid(n=14, years=YEARS, **kw):
     """Cars spread over years and mileages (mileage not a function of age)."""
     out = []
     years = list(years)
@@ -93,7 +95,7 @@ def test_curve_value_and_pence_rounding():
     assert result["confidence"] == "medium"
     assert result["step"] == CURVE_STEP and ev["widening_step"] == CURVE_STEP
     assert ev["curve"]["cars"] == 14 == len(ev["used"]) == result["comp_count"]
-    assert ev["curve"]["years"] == [2010, 2016]
+    assert ev["curve"]["years"] == [2012, 2018]
     assert ev["curve"]["pct_per_year"] == 7.7      # 1 − e^−0.08
     assert ev["curve"]["pct_per_10k_miles"] == 4.9  # 1 − e^−0.05
     assert [c["price_pence"] for c in ev["used"]] == sorted(c["price_pence"] for c in ev["used"])
@@ -111,27 +113,36 @@ def test_curve_is_deterministic_whatever_the_order():
 def test_pool_filters_spec_self_spares_duplicates_and_years():
     good = grid(10)
     bad = [
-        car(100, 2013, 60_000, fuel="petrol"),
-        car(101, 2013, 60_000, fuel=None),
-        car(102, 2013, 60_000, perf=True),
-        car(103, 2013, 60_000, engine=3000),
-        car(104, 2013, 60_000, model="3 Series"),
-        car(105, 2013, 60_000, make="Audi", model="A3"),
-        car(106, 2013, 60_000, url=SELF_URL),
-        car(107, 2013, 60_000, title="BMW 120d spares or repair"),
-        car(108, 2005, 60_000),
-        car(109, 2013, None, price=600_000),
+        car(100, 2015, 60_000, fuel="petrol", title="BMW 1 Series 118i 2015"),
+        car(101, 2015, 60_000, title="BMW M135i 2015", engine=2979, fuel="petrol"),
+        car(102, 2015, 60_000, perf=False, title="BMW 1 Series M140i 2015"),
+        car(103, 2015, 60_000, engine=3000),
+        car(104, 2015, 60_000, title="BMW 320d 2015", model="3 Series"),
+        car(105, 2015, 60_000, title="Audi A3 2.0 TDI 2015", make="Audi", model="A3"),
+        car(106, 2015, 60_000, url=SELF_URL),
+        car(107, 2015, 60_000, title="BMW 120d spares or repair"),
+        car(108, 2008, 60_000),
+        car(109, 2015, None, price=600_000),
+        car(110, 2010, 60_000, title="BMW 1 Series 120d E87 2010"),
         (good[0][0], "BMW", "1 Series"),
     ]
     pool, ignored = curve_pool(SUBJECT, good + bad, self_item_number="999000999", self_url=SELF_URL)
     assert len(pool) == 10
-    assert ignored == {"spec": 6, "self": 1, "not_roadworthy": 1, "mismatch": 2, "duplicate": 1}
+    assert ignored == {"spec": 2, "version": 2, "model": 2, "generation": 1, "self": 1, "not_roadworthy": 1,
+                       "mismatch": 2, "duplicate": 1}
 
 
 def test_pool_engine_within_20pct_and_unknown_engine_kept():
-    cands = [car(1, 2013, 60_000, engine=2300), car(2, 2013, 60_000, engine=None)]
+    cands = [car(1, 2015, 60_000, engine=2300), car(2, 2015, 60_000, engine=None, title="BMW 1 Series 2015")]
     pool, _ = curve_pool(SUBJECT, cands, self_item_number=None, self_url=None)
     assert len(pool) == 2
+
+
+def test_pool_trusts_titles_not_stored_flags():
+    """A stored 'not performance' flag on a Golf-R-style title never gets it on the curve."""
+    cands = [car(1, 2015, 60_000, perf=False, title="BMW M135i 2015", fuel="petrol", engine=2979)]
+    pool, ignored = curve_pool(SUBJECT, cands, self_item_number=None, self_url=None)
+    assert pool == [] and ignored == {"version": 1}
 
 
 # ---------- guards ----------
@@ -141,13 +152,13 @@ def test_guard_too_few_cars():
 
 
 def test_guard_too_few_years():
-    assert value(grid(14, years=[2012, 2013]))[1] == "too_few_years:2"
+    assert value(grid(14, years=[2014, 2015]))[1] == "too_few_years:2"
 
 
 def test_guard_no_year_extrapolation():
-    # Subject 2018 → pool 2013–2016 (±5): 2018 is newer than any car seen
-    newer = Spec(**{**SUBJECT.as_dict(), "year": 2018})
-    _, reason = value(grid(20, years=range(2013, 2017)), subject=newer)
+    # Subject 2018 → pool 2012–2016: 2018 is newer than any car seen
+    newer = spec_of({"make": "BMW", "year": 2018, "fuel_type": "Diesel"}, "2018 BMW 1 Series 120d")
+    _, reason = value(grid(20, years=range(2012, 2017)), subject=newer)
     assert reason.startswith("year_outside_range")
 
 
@@ -178,28 +189,30 @@ def test_guard_spread_too_wide():
 
 
 def test_guard_singular_fit():
-    cands = [car(i, 2010 + i % 7, 20_000 + 10_000 * (2010 + i % 7 - 2010)) for i in range(14)]
+    cands = [car(i, 2012 + i % 7, 20_000 + 10_000 * (i % 7)) for i in range(14)]
     assert value(cands, mileage=50_000)[1] == "singular_fit"
 
 
 def test_guard_subject_facts_needed():
     assert value(grid(14), mileage=None)[1] == "subject_mileage_unknown"
-    assert value(grid(14), subject=Spec(**{**SUBJECT.as_dict(), "year": None}))[1] == "subject_year_unknown"
-    assert value(grid(14), subject=Spec(**{**SUBJECT.as_dict(), "fuel": None}))[1] == "subject_fuel_unknown"
+    from dataclasses import replace
+    assert value(grid(14), subject=replace(SUBJECT, year=None))[1] == "subject_year_unknown"
+    assert value(grid(14), subject=replace(SUBJECT, fuel=None))[1] == "subject_fuel_unknown"
 
 
 # ---------- value selection ----------
 
-def snapshot_of(n, year=2013, mileage=70_000):
-    return [Comparable(title=f"BMW 120d {year} #{i}", url=f"https://www.ebay.co.uk/itm/snap{i}",
+def snapshot_of(n, year=2015, mileage=70_000):
+    return [Comparable(title=f"BMW 1 Series 120d {year} #{i}", url=f"https://www.ebay.co.uk/itm/snap{i}",
                        price_pence=650_000 + i * 1000, source="ebay.co.uk", year=year,
                        mileage=mileage + i * 1000, engine_cc=1995, fuel="diesel", variant="120d",
-                       origin="ebay", step="exact").as_dict() for i in range(n)]
+                       origin="ebay").as_dict() for i in range(n)]
 
 
 def select(snapshot, cands, mileage=70_000):
-    base = value_from_snapshot(snapshot, {}, mileage=mileage, self_item_number="999000999", self_url=SELF_URL,
-                               factor=FACTOR, max_n=12, extra_evidence={"equivalent_key": "k", "from_index": True})
+    base = value_from_snapshot(snapshot, {}, subject=SUBJECT, mileage=mileage, self_item_number="999000999",
+                               self_url=SELF_URL, factor=FACTOR, max_n=12, make_hint="BMW",
+                               extra_evidence={"equivalent_key": "k", "from_index": True})
     snap_cands = [(Comparable.from_dict(d), "BMW", "1 Series") for d in snapshot]
     return base, apply_model_curve(base, SUBJECT, mileage, snap_cands + cands, self_item_number="999000999",
                                    self_url=SELF_URL, factor=FACTOR, key="k",
@@ -219,7 +232,7 @@ def test_thin_equivalent_valued_by_curve():
 def test_rich_equivalent_never_uses_curve():
     base, result = select(snapshot_of(8), grid(14))
     assert result is base
-    assert result["step"] == "exact"
+    assert result["step"] == "close"            # trim unknown on both: close at best
     assert "curve" not in result["evidence"]
 
 

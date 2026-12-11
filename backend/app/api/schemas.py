@@ -59,7 +59,11 @@ class ComparableCar(BaseModel):
     fuel: str | None = None
     transmission: str | None = None
     variant: str | None = None
-    spec_line: str | None = None   # "120d · 2.0 diesel · manual · 2012 · 78,000 miles"
+    generation: str | None = None  # decoded generation: "Mk6" ("Mk5/Mk6" when ambiguous)
+    trim: str | None = None        # decoded trim: "GT", "M Sport"
+    tier: str | None = None        # how closely it matches: "exact", "close", "loose"
+    end_reason: str | None = None  # "sold", "ended_probably_sold", "asking" (sold/mixed price basis only)
+    spec_line: str | None = None   # "Mk6 · GT · 2.0 diesel · manual · 2010 · 78,000 miles"
 
 
 class ValuationBreakdown(BaseModel):
@@ -69,8 +73,13 @@ class ValuationBreakdown(BaseModel):
     used: list[ComparableCar]
     ignored: dict[str, int]  # plain-English reason → count
     disagree: bool = False   # eBay and other sites disagree by > 30%
-    widening_step: str | None = None  # "exact", "year ±2", "engine ±20%", "model curve" (TASK_042)
+    widening_step: str | None = None  # match tier used: "exact", "close", "loose", or "model curve"
     curve: dict | None = None          # model-curve fit (cars, years, mileage range…) when step is "model curve"
+    price_basis: str = "asking"        # "sold", "mixed" (sold + asking) or "asking"
+    sold_count: int = 0                # real sales used
+    probably_sold_count: int = 0       # delisted cars that probably sold, used
+    asking_count: int = 0              # asking prices used
+    price_sentence: str | None = None  # how the price was worked out, in plain English, for the app
 
 
 class OpportunityCard(BaseModel):
