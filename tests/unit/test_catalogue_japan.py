@@ -28,7 +28,8 @@ JAPAN_MAKES = {"toyota", "lexus", "honda", "nissan", "infiniti", "mazda", "mitsu
 # Generic aliases deliberately shared by several trims; the decoder settles them by year
 # (a bare "1999 Lancer Evo" is the Evo VI).
 ALLOWED_SHARED_ALIASES: dict[tuple[str, str], set[str]] = {
-    ("mitsubishi", "lancer"): {"evo", "evolution", "lancer evo", "lancer evolution"},
+    ("mitsubishi", "lancer"): {"evo", "evolution", "lancer evo", "lancer evolution", "lancer-evo", "lancerevo",
+                               "lancer-evolution", "lancerevolution"},
 }
 
 
