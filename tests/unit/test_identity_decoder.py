@@ -661,3 +661,75 @@ def test_single_generation_without_year():
 ])
 def test_mercedes_join_only_for_mercedes_numbers(raw, expected):
     assert normalise(raw) == expected
+
+
+# ── decode on the real catalogue: round-3 behaviours ─────────────────────────
+
+def real(title, specifics=None):
+    return decode(title, specifics)
+
+
+@pytest.mark.parametrize("title,make,model", [
+    ("POLO GTI 1.4 TSI TWINCHARGER 2011", "volkswagen", "polo"),   # "twincharger" is not twin + Charger
+    ("polo gti twin charger 2011", "volkswagen", "polo"),           # a tie between makes: trims, then position
+    ("308 Allure 1.6 BlueHDi 2016", "peugeot", "308"),              # number model backed by a trim
+    ("308 2016", "peugeot", "308"),                                 # ... or by a year in range
+    ("500 miles 2015", None, None),                                 # a quantity, not a model
+    ("transit tipper 2.4 tdci 2006", "ford", "transit"),            # ordinary word + Ford engine technology
+    ("BMW 220d M Sport coupe 2015", "bmw", "2-series"),
+    ("BMW 218i 2016", "bmw", "2-series"),
+    ("BMW 320d GT M Sport", "bmw", "3-series-gt"),
+    ("Ford Feista Edge 1.25 2010", "ford", "fiesta"),               # typo fixed before "Edge" can be the model
+])
+def test_real_make_model(title, make, model):
+    ident = real(title)
+    assert (ident.make, ident.model) == (make, model), ident.as_dict()
+
+
+@pytest.mark.parametrize("title,trim", [
+    ("KIA SPORTAGE 1.7 CRDI 2 2013", "grade-2"),
+    ("Kia Picanto 1.0 2 2013", "grade-2"),
+    ("MITSUBISHI ASX 1.8 DI-D 3 2012", "three"),
+    ("Qashqai 360 1.5 dci 2013", "360"),
+    ("Kia ceed 2 owners 2012", None),                                # "2 owners" is not a grade
+    ("renault clio 1.5dci expresion 2003", "expression"),            # typo'd trim
+    ("MINI COOPER D 1.6 2010 PEPPER PACK", "cooper-d"),              # a pack never beats a grade
+    ("Porsche Cayenne 3.0 Diesel Tiptronic 2011", "diesel"),         # a gearbox word never wins
+    ("Fiat Ducato 2.3 Multijet Maxi 2011", "maxi"),                  # nor an engine technology word
+    ("audi a3 s line 2.0 tdi 2014 rs3 grille", "s-line"),            # vetoed badge doesn't exclude the base trim
+    ("MINI COOPER WITH JCW KIT 1.6 2009", "cooper"),
+])
+def test_real_trim(title, trim):
+    ident = real(title)
+    assert ident.trim == trim, ident.as_dict()
+    assert ident.perf_badge is None
+
+
+@pytest.mark.parametrize("title,specifics,fuel", [
+    ("Jaguar F-Pace 2.0d R-Sport 2017", None, "diesel"),
+    ("Subaru Outback 2.5i SE 2010", None, "petrol"),
+    ("MITSUBISHI L200 2.5DID WARRIOR 60 REG", None, "diesel"),
+    ("Mini Clubman One D 2011", None, "diesel"),
+    ("HONDA CIVIC 2.2 I-CTDI SPORT 2008", None, "diesel"),
+    ("Mitsubishi Outlander PHEV GX4h 2015", {"Fuel Type": "Hybrid-Electric"}, "plugin-hybrid"),
+    ("Tesla Model S 85 2014", None, "electric"),
+])
+def test_real_fuel(title, specifics, fuel):
+    assert real(title, specifics).fuel == fuel
+
+
+@pytest.mark.parametrize("title,variant", [
+    ("LEXUS RX 400H SE 2006", "rx400h"), ("Lexus IS 220d Sport 2008", "is220d"), ("Lexus IS250 SE", "is250"),
+])
+def test_real_lexus_variant(title, variant):
+    assert real(title).variant == variant
+
+
+def test_real_sst_is_automatic_and_gearbox_words_not_typos():
+    assert real("Mitsubishi Lancer Ralliart 2.0 2009 TC-SST").transmission == "automatic"
+    assert real("Audi A4 2.0 TDI stronic 2012").model == "a4"            # "stronic" is not the Kia Stonic
+
+
+def test_real_generation_from_trim_years_and_engine():
+    assert real("VOLVO S60 R").generation == "mk1"
+    assert real("skoda octavia vrs 2.0 tfsi 2007").generation == "1z"

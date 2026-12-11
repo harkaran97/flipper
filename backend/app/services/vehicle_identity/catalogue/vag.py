@@ -313,7 +313,7 @@ _GOLF_TRIMS = (
       gens=("mk7",), engines=(E("2.0 TSI 265", 1984, "petrol", 265, "tsi 265"),)),
     P("GTI TCR", "tcr", "gti tcr", gens=("mk7-5",), engines=(E("2.0 TSI 290", 1984, "petrol", 290, "tsi 290"),)),
     P("VR6", "vr6", "2.8 vr6", "golf vr6", gens=("mk3",), engines=(E("2.8 VR6", 2792, "petrol", 174, "vr6"),)),
-    P("V6 4Motion", "v6 4motion", "v6 4 motion", "2.8 v6", "golf v6", perf="hot", gens=("mk4",),
+    P("V6 4Motion", "v6 4motion", "v6 4 motion", "2.8 v6", "golf v6", perf="warm", gens=("mk4",),
       engines=(E("2.8 V6 4Motion", 2792, "petrol", 204, "v6"),)),
     P("V5", "v5", "2.3 v5", perf="warm", gens=("mk4",), engines=(
         E("2.3 V5 150", 2324, "petrol", 150, years=(1997, 2000)), E("2.3 V5 170", 2324, "petrol", 170, years=(2000, 2004)),
@@ -1430,7 +1430,7 @@ FABIA = M("Fabia", "fabia estate", "fabia vrs", gens=(
 ), body=("hatchback", "estate"), segment="supermini")
 
 OCTAVIA = M("Octavia", "octavia estate", "octavia hatch", "octavia vrs", "octavia scout", "octavia tour", gens=(
-    G("1u", "Mk1", (1996, 2010), *_mk(1, "1u", "typ 1u", "tour"), fl=2000),
+    G("1u", "Mk1", (1996, 2005), *_mk(1, "1u", "typ 1u", "tour"), fl=2000),  # UK sales ended 2004-5 (the Tour ran on abroad)
     G("1z", "Mk2", (2004, 2013), *_mk(2, "1z", "typ 1z"), fl=2009, engines=(
         E("1.4 TSI 122", 1390, "petrol", 122), E("1.8 TSI 160", 1798, "petrol", 160),
         E("1.6 TDI 105", 1598, "diesel", 105), E("1.9 TDI 105", 1896, "diesel", 105),

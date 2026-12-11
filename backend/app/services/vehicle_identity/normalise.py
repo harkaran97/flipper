@@ -21,7 +21,9 @@ normalise(text) → lowercase ASCII words separated by single spaces:
 
 split_glued(text, vocabulary) splits the remaining glued words ("golfgti",
 "fiestast") into words of the catalogue vocabulary; the decoder calls it with the
-catalogue's alias words.
+catalogue's alias words. correct_typos(text, vocabulary, by_initial) then replaces a
+misspelt word with the one catalogue word within a small edit distance ("feista" →
+"fiesta"), leaving ordinary listing words alone.
 """
 import re
 import unicodedata
@@ -177,7 +179,14 @@ _NO_SPLIT = frozenset({
     "touring", "manual", "automatic", "diesel", "petrol", "hybrid", "electric", "edition",
     "limited", "special", "clubsport", "motorsport", "performance", "competition", "leather",
     "heated", "alloys", "wheels", "black", "white", "silver", "metallic", "panoramic",
+    "twincharger", "twincharged", "supercharger", "supercharged", "turbocharger", "turbocharged",
+    "turbodiesel", "intercooler", "biturbo", "twinturbo", "crossover", "warranty", "cambelt",
+    "timing", "gearbox", "clutch", "steering", "starter", "dashboard", "headlight", "headlights",
+    "sunroof", "keyless", "cruise", "bluetooth", "parking", "sensors", "camera", "spares",
+    "sold", "solid", "seen", "keys", "needs", "drives", "starts", "runs", "spare",
 })
+# Ordinary word endings never split off as a catalogue word ("twincharger" ≠ "twin" + Charger).
+_NO_SPLIT_SUFFIXES = ("charger", "charged", "cooler", "diesel", "matic", "tronic", "ing", "ed")
 
 
 def split_glued(text: str, vocabulary: frozenset[str], joined: dict[str, str] | None = None,
@@ -196,7 +205,8 @@ def split_glued(text: str, vocabulary: frozenset[str], joined: dict[str, str] | 
     out = []
     changed = False
     for word in text.split(" "):
-        if len(word) >= 4 and word not in vocabulary and word not in _NO_SPLIT and "." not in word:
+        if len(word) >= 4 and word not in vocabulary and word not in _NO_SPLIT and "." not in word \
+                and not (len(word) >= 7 and word.endswith(_NO_SPLIT_SUFFIXES)):
             if word in joined:
                 out.append(joined[word])
                 changed = True
@@ -239,3 +249,97 @@ def _split_word(word: str, vocabulary: frozenset[str], joined: dict[str, str],
                 consider([head, a, b])
                 break
     return best
+
+
+# Ordinary listing words a typo correction must leave alone even when one edit away from
+# a catalogue word ("spares" is not "sparks", "panel" is not "panda").
+_NO_CORRECT = frozenset({
+    "spares", "repair", "repairs", "manual", "automatic", "engine", "engines", "gearbox", "clutch",
+    "starts", "drives", "driving", "driven", "miles", "mileage", "service", "history", "owner", "owners",
+    "previous", "leather", "alloys", "wheels", "wheel", "black", "white", "silver", "green", "yellow",
+    "colour", "color", "damage", "damaged", "salvage", "recorded", "unrecorded", "category", "light",
+    "lights", "front", "behind", "still", "needs", "works", "working", "great", "condition", "excellent",
+    "clean", "little", "sensor", "sensors", "parking", "cruise", "control", "warranty", "cheap", "offers",
+    "offer", "swaps", "trade", "sales", "timing", "chain", "snapped", "broken", "noise", "noisy",
+    "smoking", "smoke", "overheating", "gasket", "cylinder", "injector", "injectors", "faulty", "fault",
+    "faults", "project", "export", "motorhome", "camper", "tipper", "dropside", "chassis", "double",
+    "single", "panel", "roof", "short", "wheelbase", "seater", "seats", "doors", "model", "models",
+    "years", "months", "tested", "valid", "until", "expired", "spare", "battery", "plugin", "charging",
+    "cable", "steering", "power", "brakes", "brake", "suspension", "exhaust", "interior", "exterior",
+    "perfect", "lovely", "beautiful", "stunning", "spec", "petrol", "diesel", "hybrid", "electric",
+    "starter", "motor", "water", "pump", "leak", "leaking", "knock", "knocking", "rattle", "judder",
+    "flood", "flooded", "theft", "stolen", "recovered", "rusty", "rust", "sills", "bodywork", "scratch",
+    "scratches", "dents", "dent", "bumper", "bonnet", "mirror", "mirrors", "window", "windows", "screen",
+    "tyres", "tyre", "rims", "turbo", "turbos", "boost", "remap", "remapped", "stage", "tuned", "lowered",
+    "coilovers", "track", "racing", "rally", "trailer", "towbar", "towing", "estate", "saloon", "coupe",
+    "hatch", "hatchback", "tourer", "convertible", "cabriolet", "roadster", "pickup", "minibus",
+    "spoiler", "badge", "badges", "replica", "genuine", "original", "standard", "upgraded", "upgrade",
+    "fitted", "fresh", "recent", "replaced", "new", "newer", "older", "first", "second", "third",
+    "years", "registered", "plate", "plates", "private", "dealer", "seller", "buyer", "collection",
+    "delivery", "location", "price", "priced", "reduced", "bargain", "quick", "urgent", "listing",
+    "parts", "breaking", "breaker", "write", "written", "insurance", "flash", "warning", "check",
+    "lamp", "codes", "error", "errors", "diagnostic", "diagnostics", "running", "runner", "runs",
+    "non", "dead", "seized", "blown", "melted", "cracked", "cracks", "smell", "smells", "sound",
+    "sounds", "tidy", "solid", "mint", "super", "loads", "extras", "options", "optional", "heated",
+    "climate", "sat", "nav", "navigation", "camera", "reverse", "bluetooth", "keyless", "sunroof",
+    "panoramic", "xenon", "lamps", "cambelt", "belts", "service", "serviced", "servicing",
+    "stronic", "tiptronic", "steptronic", "multitronic", "powershift", "durashift", "sportshift",
+    "easytronic", "geartronic", "speedshift", "selespeed", "sensodrive", "whine", "whines",
+    "whining", "navigator", "tronic", "shifter", "paddle", "paddles",
+})
+
+
+def _dl_distance(a: str, b: str, limit: int) -> int:
+    """Damerau–Levenshtein (optimal string alignment) distance, capped at limit + 1."""
+    if abs(len(a) - len(b)) > limit:
+        return limit + 1
+    prev2: list[int] = []
+    prev = list(range(len(b) + 1))
+    for i in range(1, len(a) + 1):
+        cur = [i] + [0] * len(b)
+        for j in range(1, len(b) + 1):
+            cost = 0 if a[i - 1] == b[j - 1] else 1
+            cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost)
+            if i > 1 and j > 1 and a[i - 1] == b[j - 2] and a[i - 2] == b[j - 1]:
+                cur[j] = min(cur[j], prev2[j - 2] + 1)
+        if min(cur) > limit:
+            return limit + 1
+        prev2, prev = prev, cur
+    return prev[-1]
+
+
+def correct_typos(text: str, vocabulary: frozenset[str], by_initial: dict[str, tuple[str, ...]]) -> str:
+    """
+    Replace a misspelt word with the one catalogue word it is closest to: Damerau–Levenshtein
+    distance ≤ 1 for words of 5–7 letters, ≤ 2 from 8 letters ("feista" → "fiesta",
+    "expresion" → "expression", "connoiseur" → "connoisseur"). Only alphabetic words not
+    already in the vocabulary, sharing the first letter, and only when exactly one
+    catalogue word is that close. `by_initial` maps a first letter to the vocabulary words
+    (≥ 5 letters) starting with it.
+    """
+    if not text:
+        return text
+    words = text.split(" ")
+    changed = False
+    for i, w in enumerate(words):
+        if len(w) < 5 or not w.isalpha() or w in vocabulary or w in _NO_CORRECT:
+            continue
+        fixed = _closest(w, by_initial.get(w[0], ()))
+        if fixed:
+            words[i] = fixed
+            changed = True
+    return " ".join(words) if changed else text
+
+
+def _closest(word: str, candidates: tuple[str, ...]) -> str | None:
+    limit = 2 if len(word) >= 8 else 1
+    best, best_d = [], limit + 1
+    for c in candidates:
+        if limit == 1 and len(c) >= 8 and len(word) < 7:
+            continue
+        d = _dl_distance(word, c, limit)
+        if d < best_d:
+            best, best_d = [c], d
+        elif d == best_d:
+            best.append(c)
+    return best[0] if best_d <= limit and len(best) == 1 else None

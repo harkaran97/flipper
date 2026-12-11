@@ -2374,7 +2374,7 @@ _VO_POLESTAR = _p("Polestar", "polestar", "polestar edition", excludes=_POLESTAR
                   engines=(_e("3.0 T6 Polestar", 2953, "petrol", 350, "t6 polestar", years=(2014, 2016)),
                            _e("2.0 T6 Polestar", 1969, "petrol", 367, "t6 polestar", years=(2016, 2018))))
 _VO_R = _p("R", "v70r", "v70 r", "s60r", "s60 r", "volvo r", "re:\\b(?:v70|s60)\\s?r\\b", excludes=_R_DESIGN_ALL,
-           engines=(_e("2.5 T5 R", 2521, "petrol", 300, "2.5t", "b5254t4"),))
+           years=(2003, 2007), engines=(_e("2.5 T5 R", 2521, "petrol", 300, "2.5t", "b5254t4"),))
 
 V40 = _m("V40", "v40", ("v40",),
          (_g("mk1", "V40 (estate)", 1995, 2004, *_mk(1), fl=2000),

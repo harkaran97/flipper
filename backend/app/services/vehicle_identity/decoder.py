@@ -24,8 +24,21 @@ Trim rules:
 - of what is left a performance trim beats a standard trim (an M340i listed as
   "M340i M Sport" is an M340i), then the longest alias wins (special editions over the
   base performance trim), then the higher tier;
+- an equipment pack ("Pepper pack"), a fuel / engine-technology word ("Multijet") or a
+  body variant ("Multispace") loses to any other trim, a gearbox word ("Tiptronic") to
+  everything;
+- an excludes phrase next to a veto word or inside a negation doesn't exclude ("A3 S
+  line … RS3 grille" stays S line);
 - with no trim alias, an engine that only one trim has ("2.0 TSI 300 4Motion" → Golf R)
-  decides the trim.
+  decides the trim, then a bare number after the model or engine ("Sportage 1.7 CRDi 2"
+  → grade 2, "Qashqai 360").
+
+Make / model rules (no make word): a model alias unique to one make; on a tie between
+makes the model whose trims the text names, then the earliest; an ordinary-word or
+number model ("Transit", "308") only with a supporting trim, generation, engine,
+make-specific engine technology ("TDCi") or, for numbers, a year in range. A BMW code
+names its series ("220d" → 2 Series). Words are spell-corrected against the catalogue
+first ("Feista" → Fiesta).
 
 Every compiled structure is built once per catalogue and cached; decoding is regex
 scans over one short string.
@@ -35,7 +48,7 @@ import re
 from dataclasses import dataclass, field
 
 from app.services.vehicle_identity.identity import VehicleIdentity
-from app.services.vehicle_identity.normalise import normalise, split_glued
+from app.services.vehicle_identity.normalise import correct_typos, normalise, split_glued
 from app.services.vehicle_identity.schema import Engine, Generation, Make, Model, Trim
 
 logger = logging.getLogger(__name__)
@@ -86,7 +99,7 @@ _BARE_PLATE_RE = re.compile(
     r"mth|mths|valve|v|k|miles|mile|owner|owners|keys|key|stamps|services|years|yrs|days|inch|in|mpg|ps|bhp|hp|"
     r"plus|x|percent|reg|plate)\b)")
 _PLATE_RE = re.compile(r"(?<![a-z0-9.])(\d{2})\s?(?:reg|plate)(?![a-z0-9])")
-_LITRES_RE = re.compile(r"(?<![a-z0-9.])([0-7]\.\d)(?![\d.])")
+_LITRES_RE = re.compile(r"(?<![a-z0-9.])([0-7]\.\d{1,2})(?![\d.])")
 _CC_RE = re.compile(r"(?<![a-z0-9.])(\d{3,4})cc(?![a-z0-9])")
 _PS_RE = re.compile(r"(?<![a-z0-9.])(\d{2,4})ps(?![a-z0-9])")
 _KW_RE = re.compile(r"(?<![a-z0-9.])(\d{2,3})kw(?![a-z0-9])")
@@ -113,7 +126,8 @@ _FUEL_WORDS: dict[str, re.Pattern] = {
         "diesel", "tdi", "tdci", "cdi", "crdi", "crdi", "hdi", "bluehdi", "e hdi", "dci", "cdti",
         "d4d", "d 4d", "jtd", "jtdm", "multijet", "ecoblue", "bluetec", "sdv6", "tdv6", "sdv8",
         "tdv8", "td4", "sd4", "ed4", "td5", "td6", "i dtec", "idtec", "dtec", "skyactiv d",
-        "crd", "dti", "vcdi", "ddis", "di d", "gtd", "tdi cr", "bluedci", "blue dci", "tdci"),
+        "crd", "dti", "vcdi", "ddis", "di d", "gtd", "tdi cr", "bluedci", "blue dci", "tdci",
+        "bitdi", "bi tdi", "cdt", "cdti", "td4", "crdi", "jtd", "ctdi", "i ctdi"),
     "petrol": _words_re(
         "petrol", "unleaded", "tsi", "tfsi", "fsi", "ecoboost", "vtec", "i vtec", "ivtec",
         "vvti", "vvt i", "puretech", "tce", "mpi", "vti", "thp", "multiair", "t jet", "tjet",
@@ -122,6 +136,8 @@ _FUEL_WORDS: dict[str, re.Pattern] = {
 # BMW / Mercedes / generic model codes carry the fuel: "320 d", "c220 cdi", "118 i".
 _CODE_FUEL_RE = re.compile(
     r"(?<![a-z0-9.])[a-z]{0,6}\d{2,3} (d|i|e|h|is|si|sd|td|tds|ci|li|ld|xd|cdi|cgi|bluetec)(?![a-z0-9])")
+# a fuel letter straight after the engine size: "2.0d", "2.4 D", "2.5 TD", "2.5DID", "2.5i"
+_LITRE_FUEL_RE = re.compile(r"(?<![\d.])[0-7]\.\d (d|td|tds|tdi|did|di d|crd|cdt|dt|i)(?![a-z0-9])")
 _CODE_FUEL = {"d": "diesel", "sd": "diesel", "td": "diesel", "tds": "diesel", "xd": "diesel",
               "ld": "diesel", "cdi": "diesel", "bluetec": "diesel", "i": "petrol", "is": "petrol",
               "si": "petrol", "ci": "petrol", "li": "petrol", "cgi": "petrol",
@@ -131,7 +147,8 @@ _TRANS_AUTO_RE = _words_re(
     "automatic", "auto", "dsg", "s tronic", "stronic", "tiptronic", "steptronic", "cvt", "pdk",
     "dct", "powershift", "edc", "7g tronic", "9g tronic", "g tronic", "7g", "9g", "multitronic",
     "semi auto", "semi automatic", "sportshift", "auto box", "xtronic", "e cvt", "speedshift",
-    "selespeed", "dualogic", "easytronic", "sensodrive", "ags", "amt", "paddle shift")
+    "selespeed", "dualogic", "easytronic", "sensodrive", "ags", "amt", "paddle shift", "sst", "tc sst",
+    "geartronic", "durashift", "mmt", "ecvt", "ivt", "dsg auto")
 _TRANS_MANUAL_RE = _words_re("manual", "6 speed manual", "5 speed manual", "6spd manual")
 
 _DRIVE_RES = {
@@ -258,6 +275,11 @@ class _Index:
                            for c in make_codes]
         self.make_codes_re = [_phrase_re(c) for c in self.make_codes]
         self.vocab = frozenset(w for w in vocab if (len(w) >= 2 and not w.isdigit()) or (w.isdigit() and len(w) >= 3))
+        by_initial: dict[str, list[str]] = {}
+        for w in sorted(self.vocab | {w for p in make_phrases for w in p.split()}):
+            if len(w) >= 5 and w.isalpha():
+                by_initial.setdefault(w[0], []).append(w)
+        self.typo_vocab = {k: tuple(v) for k, v in by_initial.items()}
         self.joined = {p.replace(" ", ""): p for p in joined_src if " " in p and len(p.replace(" ", "")) >= 3}
         self.model_words = frozenset(w for p in global_model for w in p.split() if len(w) >= 2)
         self._models: dict[tuple[int, int], _ModelIndex] = {}
@@ -273,7 +295,8 @@ class _Index:
     def text(self, raw) -> str:
         if raw is None:
             return ""
-        return split_glued(normalise(str(raw)), self.vocab, self.joined, self.model_words)
+        return correct_typos(split_glued(normalise(str(raw)), self.vocab, self.joined, self.model_words),
+                             self.vocab, self.typo_vocab)
 
 
 _GLUED_CODE_RE = re.compile(r"([a-z]{2,3})(\d{1,3})")
@@ -758,6 +781,18 @@ def _infer_make_model(idx: _Index, texts, year: int | None = None) -> tuple[int 
             return mi, oi, phrase
         if found and len({f[1][0] for f in found}) == 1:
             return found[0][1][0], None, found[0][0]
+        if found:
+            # different makes tie: the model whose trims the text also names, then the earliest
+            top = max(f[2] for f in found)
+            tied = [f for f in found if f[2] == top]
+
+            def support(f):
+                mi, oi = f[1]
+                if oi is None:
+                    return 0
+                return sum(1 for m in _trim_matches(idx.model_index(mi, oi), text) if not m.in_model)
+            pick = max(tied, key=lambda f: (support(f), -tied.index(f)))
+            return pick[1][0], pick[1][1], pick[0]
         if not found and idx.all_model_re is not None:
             hits = [m for m in _find(idx.all_model_re, idx.all_model_phrases, text)
                     if len(m.text) >= 3 and m.text not in _COMMON_WORDS and not m.text.isdigit()]
@@ -779,18 +814,62 @@ def _infer_make_model(idx: _Index, texts, year: int | None = None) -> tuple[int 
     return None, None, None
 
 
+# Engine technology names used by one maker group: they corroborate an ordinary-word model
+# ("transit tipper 2.4 tdci" is a Ford).
+_VAG = ("volkswagen", "audi", "seat", "skoda", "cupra")
+_PSA = ("peugeot", "citroen", "ds")
+_FCA = ("fiat", "abarth", "alfa-romeo", "jeep", "lancia")
+_TECH_MAKES = {
+    "tdci": ("ford",), "ecoboost": ("ford",), "duratorq": ("ford",), "duratec": ("ford",), "ecoblue": ("ford",),
+    "tdi": _VAG, "tsi": _VAG, "tfsi": _VAG, "bluemotion": _VAG, "dsg": _VAG,
+    "cdti": ("vauxhall",), "ecotec": ("vauxhall",), "ecoflex": ("vauxhall",),
+    "hdi": _PSA, "bluehdi": _PSA, "blue hdi": _PSA, "e hdi": _PSA, "puretech": _PSA, "vti": _PSA, "thp": _PSA,
+    "dci": ("renault", "nissan", "dacia"), "tce": ("renault", "dacia", "nissan"),
+    "crdi": ("hyundai", "kia"), "t gdi": ("hyundai", "kia"),
+    "d4d": ("toyota",), "d 4d": ("toyota",), "vvti": ("toyota",), "vvt i": ("toyota",),
+    "multijet": _FCA, "multiair": _FCA, "jtd": _FCA, "jtdm": _FCA, "t jet": _FCA,
+    "vtec": ("honda",), "i vtec": ("honda",), "i dtec": ("honda",), "skyactiv": ("mazda",),
+    "cdi": ("mercedes-benz",), "bluetec": ("mercedes-benz",), "di d": ("mitsubishi",), "did": ("mitsubishi",),
+    "ddis": ("suzuki",), "vcdi": ("chevrolet",), "sdv6": ("land-rover",), "tdv6": ("land-rover",),
+}
+_TECH_RE = re.compile(r"(?<![a-z0-9])(" + "|".join(sorted(map(re.escape, _TECH_MAKES), key=len, reverse=True))
+                      + r")(?![a-z0-9])")
+
+
+def _tech_makes(text: str) -> set[str]:
+    return {mk for m in _TECH_RE.finditer(text) for mk in _TECH_MAKES[m.group(1)]}
+
+
+# a number followed by one of these is a quantity, not a model name ("500 miles")
+_UNIT_AFTER_RE = re.compile(r"\s?(?:miles|mile|mi|k|cc|ps|bhp|hp|kw|mpg|kg|nm|lbs|quid|pounds|ono|owners|"
+                            r"km|reg|plate|watt|w|v|volt|amp|ah|mm|cm|in|inch|litre|litres|l)\b")
+
+
 def _corroborated_common_model(idx: _Index, text: str) -> tuple[int, int, str] | None:
     """A model named by an ordinary word ("Jazz", "Ranger") counts when the text also has
     one of that model's generation aliases or distinctive trims ("jazz mkiv", "ranger xl")."""
     picks = set()
     for m in _find(idx.all_model_re, idx.all_model_phrases, text):
-        if m.text not in _COMMON_WORDS or m.text in _BODY_WORDS or len(m.text) < 3 or len(m.owners) != 1:
+        number = m.text.isdigit() and len(m.text) >= 3 and not _YEAR_RE.fullmatch(m.text) \
+            and not _UNIT_AFTER_RE.match(text, m.end) and not text[:m.start].endswith(("£", "£ "))
+        if not number and (m.text not in _COMMON_WORDS or m.text in _BODY_WORDS or len(m.text) < 3
+                           or len(m.owners) != 1):
             continue
-        mi, oi = m.owners[0]
-        cm = idx.model_index(mi, oi)
-        if _find(cm.gen_re, cm.gen_phrases, text) or any(
-                t.text not in _COMMON_WORDS and not t.in_model for t in _trim_matches(cm, text)):
-            picks.add((mi, oi, m.text))
+        year = _rough_year(text, [(m.start, m.end)]) if number else None
+        for mi, oi in m.owners:
+            cm = idx.model_index(mi, oi)
+            if _find(cm.gen_re, cm.gen_phrases, text) or any(
+                    t.text not in _COMMON_WORDS and not t.in_model for t in _trim_matches(cm, text)) or (
+                    any(_distinctive_engine_phrase(e.text) or not re.fullmatch(r"[\d. ]+", e.text)
+                        for e in _engine_matches(cm, text))) or (
+                    number and year and _model_fits_year(cm.model, year)) or (
+                    idx.makes[mi].slug in _tech_makes(text)):
+                picks.add((mi, oi, m.text))
+    if len(picks) > 1 and any(p[2].isdigit() for p in picks):
+        # "308 2016": a number model whose years fit beats one that only shares the number
+        y = _rough_year(text, [])
+        fit = {p for p in picks if not y or _model_fits_year(idx.makes[p[0]].models[p[1]], y)}
+        picks = fit or picks
     return next(iter(picks)) if len(picks) == 1 else None
 
 
@@ -883,15 +962,52 @@ def _decode_model(idx: _Index, mi: int, texts, year: int | None = None) -> tuple
                     for oi in owners:
                         if rest in idx.model_index(mi, oi).trim_phrases:
                             return oi, p
-    # a code-like trim / engine / generation phrase unique to one model ("320 d", "c220")
+    # a code-like trim / engine / generation phrase unique to one model ("320 d", "c220");
+    # for BMW a bare model code names its series ("220d" → 2 Series) unless a longer
+    # phrase names a body line ("320d gt")
     crx, codes = idx.make_codes_re[mi], idx.make_codes[mi]
     for text in texts:
-        if not text or crx is None:
+        if not text:
             continue
-        best = _best_owner([(m.group(0),) + codes[m.group(0)] for m in crx.finditer(text)])
+        best = _best_owner([(m.group(0),) + codes[m.group(0)] for m in crx.finditer(text)]) \
+            if crx is not None else None
+        bmw = _bmw_series(idx, mi, text, year) if idx.makes[mi].slug == "bmw" else None
+        if bmw and not (best and len(best[0].replace(" ", "")) > len(bmw[1].replace(" ", ""))):
+            return bmw
         if best:
             return best[1], best[0]
     return None, None
+
+
+_BMW_CODE_RE = re.compile(r"(?<![a-z0-9])(m?)([1-8])(\d{2}) ?(d|i|e|xe|is|ci|sd|td|li|ti|tds|tdi)(?![a-z0-9])")
+
+
+def _bmw_series(idx: _Index, mi: int, text: str, year: int | None) -> tuple[int, str] | None:
+    """The model of a BMW code: the plain "N Series" unless the code exists only on one of
+    that series' other body lines (Active Tourer, Gran Coupe…) that fits the year."""
+    m = _BMW_CODE_RE.search(text)
+    if not m:
+        return None
+    series, code = m.group(2), m.group(0).replace(" ", "")
+    y = year or _rough_year(text, [(m.start(), m.end())])
+    models = idx.makes[mi].models
+    family = [oi for oi, o in enumerate(models) if o.slug == f"{series}-series" or o.slug.startswith(f"{series}-series-")]
+    if not family:
+        return None
+    base = next((oi for oi in family if models[oi].slug == f"{series}-series"), None)
+
+    def has(oi):
+        cm = idx.model_index(mi, oi)
+        return code in cm.trim_phrases or code in cm.engine_phrases
+    fits = [oi for oi in family if _model_fits_year(models[oi], y)] or family
+    owners = [oi for oi in fits if has(oi)]
+    if base in fits and (base in owners or not owners):
+        return base, m.group(0)
+    if len(owners) == 1:
+        return owners[0], m.group(0)
+    if base is not None and (base in fits or not y):
+        return base, m.group(0)
+    return (fits[0], m.group(0)) if len(fits) == 1 else None
 
 
 def _gen_years_ok(g: Generation, year: int | None) -> bool:
@@ -954,7 +1070,7 @@ def _trim_matches(cm: _ModelIndex, text: str, model_rx: re.Pattern | None = None
             if trims[ti].slug in vetoed and _is_perf(trims[ti]):
                 continue
             ex = cm.trim_excludes[ti]
-            if ex is not None and any(not any(s <= x.start() < e for s, e in negated) for x in ex.finditer(text)):
+            if _excluded(ex, text):
                 continue
             owners.append(ti)
         if owners:
@@ -978,10 +1094,69 @@ def _pick_trim(cm: _ModelIndex, matches: list[_Match], gen: str | None, year: in
     fitting = [c for c in cands if fits(c[0])]
     if not fitting:
         fitting = [c for c in cands if _trim_ok(trims[c[0]], gen, None)] or cands
-    ti, m = max(fitting, key=lambda c: (not c[1].in_model, trims[c[0]].perf_badge, _is_perf(trims[c[0]]),
+    ti, m = max(fitting, key=lambda c: (not c[1].in_model, -_soft_trim(c[1].text, trims[c[0]]),
+                                         trims[c[0]].perf_badge, _is_perf(trims[c[0]]),
                                          trims[c[0]].performance == "warm", len(c[1].text), trims[c[0]].tier,
                                          (trims[c[0]].years or (0, 0))[0], -c[1].start))
     return ti, m.text
+
+
+_NUMBER_WORDS = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}
+# a number straight after the model name or the engine size ("Sportage 2", "1.6 CRDi 2",
+# "Qashqai 360", "ZR 1.4 105", "Model S 85", "Daily 35S13")
+_AFTER_ENGINE_RE = re.compile(r"(?<![a-z0-9.])[0-7]\.\d{1,2}(?: [a-z][a-z-]*){0,2} ((\d{1,3})[a-z]?(?:\d{1,3})?)(?![a-z0-9.])")
+_NOT_A_GRADE_RE = re.compile(r" (?:dr|door|doors|seat|seats|seater|speed|spd|sp|owner|owners|keys|key|months?|"
+                             r"years?|yrs|k|miles|valve|v|ps|bhp|hp|kw|cc|mpg|reg|plate|previous|prev|wd|x\d)(?![a-z])")
+
+
+def _number_trim(cm: _ModelIndex, text: str, model_rx, model_phrases, gen: str | None,
+                 year: int | None) -> tuple[int | None, str | None]:
+    """A grade or version written as a bare number: the model's trim whose slug, number
+    word or alias carries that number ("grade-2", "three", "zr 105", "85d", "35s")."""
+    if not text:
+        return None, None
+    tokens = []
+    for m in _find(model_rx, model_phrases, text):
+        nxt = re.match(r" ((\d{1,3})[a-z]?(?:\d{1,3})?)(?![a-z0-9.])", text[m.end:])
+        if nxt:
+            tokens.append((nxt.group(1), int(nxt.group(2)), m.end + nxt.end()))
+    for m in _AFTER_ENGINE_RE.finditer(text):
+        tokens.append((m.group(1), int(m.group(2)), m.end()))
+    trims = cm.model.trims
+    for tok, n, end in tokens:
+        if _NOT_A_GRADE_RE.match(text, end) or _YEAR_RE.fullmatch(tok):
+            continue
+        hits = set()
+        for ti, t in enumerate(trims):
+            if not _trim_ok(t, gen, year) or _is_perf(t) or tok.endswith("v"):
+                continue
+            nums = {int(x) for a in t.aliases if not a.startswith("re:") for x in re.findall(r"\d+", a)}
+            slug_num = re.match(r"(?:grade-)?(\d+)", t.slug)
+            if (slug_num and int(slug_num.group(1)) == n and (tok.isdigit() or tok.startswith(t.slug))) \
+                    or t.slug == _NUMBER_WORDS.get(n) or (tok.isdigit() and n >= 10 and nums == {n}):
+                hits.add(ti)
+        if len({trims[ti].slug for ti in hits}) == 1:
+            return min(hits), tok
+    return None, None
+
+
+_BODY_VARIANT_WORDS = frozenset({"multispace", "combi", "kombi", "lwb", "swb", "mwb", "high roof", "low roof"})
+_PACK_WORDS = frozenset({"pack", "package", "kit", "pk", "packs"})
+
+
+def _soft_trim(text: str, trim: Trim) -> int:
+    """How weak a trim phrase is as the car's grade: 2 for a gearbox word ("Tiptronic"),
+    1 for an equipment pack ("Pepper pack"), a fuel / engine technology word ("Multijet",
+    "Diesel") or a body variant ("Multispace"), else 0. Weaker phrases lose to any other."""
+    if _TRANS_AUTO_RE.fullmatch(text) or text.split(" ")[0] in ("tiptronic", "steptronic", "dsg", "auto"):
+        return 2
+    words = text.split(" ")
+    packs = any(f"{text} {w}" in trim.aliases for w in _PACK_WORDS)     # "pepper" of "pepper pack"
+    if words[-1] in _PACK_WORDS or packs or text in _BODY_VARIANT_WORDS:
+        return 1
+    if any(rx.fullmatch(text) for rx in _FUEL_WORDS.values()):
+        return 1
+    return 0
 
 
 def _distinctive_engine_phrase(p: str) -> bool:
@@ -1108,6 +1283,11 @@ def _decode_within_model(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, ti
                 trim_text, trim_src = m.text, "engine"
                 break
 
+    if ti is None:
+        ti, num_text = _number_trim(cm, title_n, mrx, mph, gen, year)
+        if ti is not None:
+            trim_text, trim_src = num_text, "title"
+
     trim = trims[ti] if ti is not None else None
 
     # generation from year, tie-broken by trim / engine
@@ -1159,6 +1339,11 @@ def _decode_within_model(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, ti
     elif gen is None and not year and trim is not None:
         tg = {g for t in trims if t.slug == trim.slug for g in t.generations} \
             if all(t.generations for t in trims if t.slug == trim.slug) else set()
+        if not tg:
+            # the trim's own production years ("S60 R": 2003-2007) fall inside one generation
+            spans = [t.years for t in trims if t.slug == trim.slug and t.years]
+            tg = {g.slug for g in gens for y0, y1 in spans if g.years[0] < y1 and y0 < g.years[1]} \
+                if spans else set()
         if len(tg) == 1:
             gen = next(iter(tg))
             ev["generation"] = "trim " + trim.name
@@ -1195,13 +1380,13 @@ def _decode_within_model(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, ti
 
 
 _VARIANT_RES = {
-    "bmw": re.compile(r"(?<![a-z0-9.])(m?\d{3}) (d|i|e|is|sd|td|li|ld|xd|ci)(?![a-z0-9])"),
+    "bmw": re.compile(r"(?<![a-z0-9.])(m?\d{3}) (xe|d|i|e|is|sd|td|li|ld|xd|ci)(?![a-z0-9])"),
     "mercedes-benz": re.compile(
         r"(?<![a-z0-9.])(a|b|c|e|s|g|r|v|x|cl|cla|cls|clk|gl|gla|glb|glc|gle|gls|ml|sl|slc|slk)(\d{3})"
         r"(?: (d|cdi|bluetec|e|h|cgi|k|de|kompressor))?( hybrid)?(?![a-z0-9])"),
     "mercedes-van": re.compile(r"(?<![a-z0-9.])(\d{3}) ?(cdi|d)(?![a-z0-9])"),
     "volvo": re.compile(r"(?<![a-z0-9.])([dt][2-8]|b[45]\d{3}t?)(?![a-z0-9])"),
-    "lexus": re.compile(r"(?<![a-z0-9.])(is|gs|rx|nx|ct|ls|rc|ux|es|lc|sc)\s?(\d{3})(h?)(?![a-z0-9])"),
+    "lexus": re.compile(r"(?<![a-z0-9.])(is|gs|rx|nx|ct|ls|rc|ux|es|lc|sc)\s?(\d{3})(?: ?(h|d)(?![a-z0-9]))?(?![a-z0-9])"),
 }
 _MERC_SUFFIX = {"d": "d", "cdi": "d", "bluetec": "d", "e": "e", "h": "h", "cgi": "", "k": "", "kompressor": "",
                 "de": "de"}
@@ -1224,7 +1409,7 @@ def _variant(make: str | None, text: str) -> tuple[str | None, str | None]:
         return m.group(1) + m.group(2) + suffix, m.group(0)
     if make == "volvo":
         return m.group(1), m.group(0)
-    return m.group(1) + m.group(2) + m.group(3), m.group(0)
+    return m.group(1) + m.group(2) + (m.group(3) or ""), m.group(0)
 
 
 def _get_norm(idx: _Index, spec: dict, *names: str) -> str:
@@ -1353,6 +1538,9 @@ def _text_fuel(text: str) -> tuple[str | None, str | None, bool]:
         if p.group(0) == "petrol" and d.group(0) != "diesel":
             return "petrol", "petrol", True
         return None, None, False
+    lit = _LITRE_FUEL_RE.search(text)
+    if lit:
+        return ("petrol" if lit.group(1) == "i" else "diesel"), lit.group(0), True
     code = _CODE_FUEL_RE.search(text)
     if code and code.group(1) in _CODE_FUEL:
         return _CODE_FUEL[code.group(1)], code.group(0), False
@@ -1375,6 +1563,8 @@ def _fill_engine(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, title_n: s
     fuel = _spec_fuel(_get(spec, "fuel type", "fuel"))
     if fuel:
         ev["fuel"] = "specifics"
+        if fuel == "hybrid" and _FUEL_WORDS["plugin-hybrid"].search(title_n):
+            fuel, ev["fuel"] = "plugin-hybrid", "specifics hybrid + title plug-in"
     power = _spec_power(_get(spec, "power", "engine power", "bhp", "horsepower", "power (bhp)",
                              "engine power (bhp)"))
     if power:
@@ -1463,6 +1653,13 @@ def _fill_engine(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, title_n: s
             power, ev["power_ps"] = t_power, t_power_text
         elif unanimous("power_ps") and (len(picked) == 1 or unanimous("cc")):
             power, ev["power_ps"] = unanimous("power_ps"), label
+    if fuel is None and ident.trim and ev.get("trim"):
+        # the grade names the fuel: "Cooper D", "One D", "Cooper SD", "TDI SE"
+        last = str(ev["trim"]).split(" ")[-1]
+        if last in ("d", "sd", "td", "tds", "diesel") or last.endswith("tdi"):
+            fuel, ev["fuel"] = "diesel", "trim " + str(ev["trim"])
+    if fuel is None and cm.engines and all(e.fuel == "electric" for e, _, _ in cm.engines):
+        fuel, ev["fuel"] = "electric", "model is electric only"
     if fuel is None and hint_n:
         fuel, txt, _ = _text_fuel(hint_n)
         if fuel:
