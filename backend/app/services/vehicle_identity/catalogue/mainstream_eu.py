@@ -1563,7 +1563,7 @@ DS_7 = _m("DS 7", "ds-7", ("ds 7", "ds7", "ds-7", "ds 7 crossback", "ds7 crossba
           _DS_TRIMS, ("suv",), "suv")
 DS_9 = _m("DS 9", "ds-9", ("ds 9", "ds9"), (_g("mk1", "DS 9", 2021, 2026, *_mk(1)),), _DS_TRIMS, ("saloon",), "exec")
 
-DS = Make("DS", "ds", ("ds", "ds automobiles", "citroen ds"), (DS_3, DS_3_CROSSBACK, DS_4, DS_5, DS_7, DS_9))
+DS = Make("DS", "ds", ("ds", "ds automobiles"), (DS_3, DS_3_CROSSBACK, DS_4, DS_5, DS_7, DS_9))
 
 
 # ---------------------------------------------------------------------------
@@ -2048,12 +2048,12 @@ _T_JET_190 = _e("1.4 T-Jet 190", 1368, "petrol", 190, "t-jet 190")
 
 ABARTH_500 = _m("500", "500", ("500", "500c", "abarth 500"),
                 (_g("mk1", "500 (312)", 2008, 2016, "312", *_mk(1)),),
-                (_p("500", "abarth 500", slug="base", excludes=("esseesse",), engines=(_T_JET_135,)),
+                (_p("Base", "base", slug="base", engines=(_T_JET_135,)),
                  _p("Esseesse", "esseesse", "ss", "esse esse", engines=(_T_JET_160,)),
                  _p("Assetto Corse", "assetto corse", engines=(_T_JET_190,))),
                 ("hatchback", "convertible"), "city", excludes=("595", "695", "500e"))
 ABARTH_595 = _m("595", "595", ("595", "595c"), (_g("mk1", "595", 2012, 2024, *_mk(1), "series 4", fl=2016),),
-                (_p("595", "595 base", slug="base", engines=(_T_JET_145,)),
+                (_p("Base", "base", slug="base", engines=(_T_JET_145,)),
                  _p("Turismo", "turismo", engines=(_T_JET_160, _T_JET_165)),
                  _p("Competizione", "competizione", engines=(_T_JET_160, _T_JET_180)),
                  _p("Pista", "pista", engines=(_T_JET_160, _T_JET_165)),
@@ -2065,7 +2065,7 @@ ABARTH_595 = _m("595", "595", ("595", "595c"), (_g("mk1", "595", 2012, 2024, *_m
                  _p("Custom", "custom", engines=(_T_JET_145,))),
                 ("hatchback", "convertible"), "city")
 ABARTH_695 = _m("695", "695", ("695", "695c"), (_g("mk1", "695", 2009, 2026, *_mk(1)),),
-                (_p("695", "695 base", slug="base", engines=(_T_JET_180,)),
+                (_p("Base", "base", slug="base", engines=(_T_JET_180,)),
                  _p("Biposto", "biposto", engines=(_T_JET_190,)),
                  _p("Tributo Ferrari", "tributo ferrari", "ferrari", engines=(_T_JET_180,)),
                  _p("Edizione Maserati", "edizione maserati", "maserati", engines=(_T_JET_180,)),
@@ -2083,18 +2083,18 @@ ABARTH_600E = _m("600e", "600e", ("600e", "600 e"), (_g("mk1", "600e", 2024, 202
                   _p("Scorpionissima", "scorpionissima", engines=(_e("54kWh", None, "electric", 280),))),
                  ("suv",), "suv")
 ABARTH_124 = _m("124 Spider", "124-spider", ("124 spider", "124", "124 gt", "124 rally"), (_g("mk1", "124 Spider", 2016, 2020, *_mk(1)),),
-                (_p("124 Spider", "124 spider", slug="base", excludes=("124 gt", "rally"), engines=(_e("1.4 MultiAir Turbo", 1368, "petrol", 170, "multiair"),)),
+                (_p("Base", "base", slug="base", engines=(_e("1.4 MultiAir Turbo", 1368, "petrol", 170, "multiair"),)),
                  _p("GT", "124 gt", "gt", engines=(_e("1.4 MultiAir Turbo", 1368, "petrol", 170, "multiair"),)),
                  _p("Turismo", "turismo", engines=(_e("1.4 MultiAir Turbo", 1368, "petrol", 170, "multiair"),))),
                 ("convertible", "coupe"), "sports")
 ABARTH_GRANDE_PUNTO = _m("Grande Punto", "grande-punto", ("grande punto", "punto abarth"),
                          (_g("mk1", "Grande Punto", 2008, 2010, *_mk(1)),),
-                         (_p("Grande Punto", "abarth grande punto", slug="base", excludes=("esseesse",), engines=(_e("1.4 T-Jet 155", 1368, "petrol", 155),)),
+                         (_p("Base", "base", slug="base", engines=(_e("1.4 T-Jet 155", 1368, "petrol", 155),)),
                           _p("Esseesse", "esseesse", "ss", engines=(_e("1.4 T-Jet 180", 1368, "petrol", 180),))),
                          ("hatchback",), "supermini")
 ABARTH_PUNTO_EVO = _m("Punto Evo", "punto-evo", ("punto evo", "punto supersport"),
                       (_g("mk1", "Punto Evo", 2010, 2015, *_mk(1)),),
-                      (_p("Punto Evo", "abarth punto evo", slug="base", engines=(_e("1.4 MultiAir 165", 1368, "petrol", 165, "multiair"),)),
+                      (_p("Base", "base", slug="base", engines=(_e("1.4 MultiAir 165", 1368, "petrol", 165, "multiair"),)),
                        _p("Supersport", "supersport", engines=(_e("1.4 MultiAir 180", 1368, "petrol", 180, "multiair"),))),
                       ("hatchback",), "supermini")
 

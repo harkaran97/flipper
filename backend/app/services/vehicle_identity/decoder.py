@@ -151,6 +151,7 @@ class _Match:
     end: int
     text: str
     owners: list = field(default_factory=list)
+    in_model: bool = False        # the phrase is (inside) the model name itself
 
 
 @dataclass
@@ -402,6 +403,17 @@ def _drop_contained(matches: list[_Match]) -> list[_Match]:
     for m in matches:
         if any(o is not m and o.start <= m.start and m.end <= o.end and (o.end - o.start) > (m.end - m.start)
                for o in matches):
+            continue
+        out.append(m)
+    return out
+
+
+def _drop_overlapped(matches: list[_Match]) -> list[_Match]:
+    """Of two partly overlapping matches keep the one reaching further right: in
+    'golf r line' the alias 'golf r' loses to 'r line'."""
+    out = []
+    for m in matches:
+        if any(o is not m and o.start > m.start and o.start < m.end < o.end for o in matches):
             continue
         out.append(m)
     return out
@@ -691,15 +703,18 @@ def _is_perf(t: Trim) -> bool:
     return t.perf_badge or t.performance in ("hot", "super")
 
 
-def _trim_matches(cm: _ModelIndex, text: str) -> list[_Match]:
-    """Trim alias matches in `text` after containment, veto words and excludes."""
+def _trim_matches(cm: _ModelIndex, text: str, model_rx: re.Pattern | None = None,
+                  model_phrases: dict | None = None) -> list[_Match]:
+    """Trim alias matches in `text` after containment, veto words and excludes. Matches
+    inside the model's own name ('350z' for a 350Z base trim) are flagged in_model."""
     if not text:
         return []
+    model_spans = [(m.start, m.end) for m in _find(model_rx, model_phrases or {}, text)] if model_rx else []
     matches = _find(cm.trim_re, cm.trim_phrases, text)
     for rx, ti in cm.trim_raw:
         for m in rx.finditer(text):
             matches.append(_Match(m.start(), m.end(), m.group(0), [ti]))
-    matches = _drop_contained(matches)
+    matches = _drop_overlapped(_drop_contained(matches))
     trims = cm.model.trims
     out = []
     for m in matches:
@@ -715,7 +730,7 @@ def _trim_matches(cm: _ModelIndex, text: str) -> list[_Match]:
                 continue
             owners.append(ti)
         if owners:
-            out.append(_Match(m.start, m.end, m.text, owners))
+            out.append(_Match(m.start, m.end, m.text, owners, _covered(model_spans, m.start, m.end)))
     return out
 
 
@@ -735,7 +750,8 @@ def _pick_trim(cm: _ModelIndex, matches: list[_Match], gen: str | None, year: in
     fitting = [c for c in cands if fits(c[0])]
     if not fitting:
         fitting = [c for c in cands if _trim_ok(trims[c[0]], gen, None)] or cands
-    ti, m = max(fitting, key=lambda c: (_is_perf(trims[c[0]]), trims[c[0]].performance == "warm", len(c[1].text), trims[c[0]].tier, -c[1].start))
+    ti, m = max(fitting, key=lambda c: (not c[1].in_model, trims[c[0]].perf_badge, _is_perf(trims[c[0]]),
+                                         trims[c[0]].performance == "warm", len(c[1].text), trims[c[0]].tier, -c[1].start))
     return ti, m.text
 
 
@@ -785,8 +801,9 @@ def _decode_within_model(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, ti
 
     # trim matches (structured first)
     sp_text = " ".join(t for t in (sp_trim_n, sp_model_n) if t)
-    sp_matches = _trim_matches(cm, sp_text)
-    title_matches = _trim_matches(cm, title_n)
+    mrx, mph = idx.model_res[mi], idx.model_phrases[mi]
+    sp_matches = _trim_matches(cm, sp_text, mrx, mph)
+    title_matches = _trim_matches(cm, title_n, mrx, mph)
     taken.extend((m.start, m.end) for m in title_matches)
     eng_title = _engine_matches(cm, title_n)
     taken.extend((m.start, m.end) for m in eng_title)
@@ -822,7 +839,7 @@ def _decode_within_model(ident: VehicleIdentity, cm: _ModelIndex, spec: dict, ti
                 _BOUND_L + re.escape(trim_text) + _BOUND_R, t_text):
             ti, trim_text, trim_src = t_ti, t_text, "title"
     if ti is None and hint_n:
-        ti, trim_text = _pick_trim(cm, _trim_matches(cm, hint_n), gen, year, year_cands)
+        ti, trim_text = _pick_trim(cm, _trim_matches(cm, hint_n, mrx, mph), gen, year, year_cands)
         trim_src = "hint"
 
     # engines named in the text

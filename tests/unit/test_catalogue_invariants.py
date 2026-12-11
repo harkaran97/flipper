@@ -221,7 +221,7 @@ def test_performance_trim_round_trip(makes):
     for make, model in _walk(makes):
         gens = {g.slug: g for g in model.generations}
         for t in model.trims:
-            if not t.perf_badge:
+            if not t.perf_badge or normalise(t.name) == normalise(model.name):
                 continue
             if t.years:
                 year = t.years[0]

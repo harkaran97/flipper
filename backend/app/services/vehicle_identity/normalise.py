@@ -100,9 +100,10 @@ _RULES: tuple[tuple[re.Pattern, str], ...] = tuple((re.compile(p), r) for p, r i
     (r"\bcoopers\b", "cooper s"),
     # glued hot-hatch badges: "golfgti" → "golf gti"
     (r"\b([a-z]{3,})(gti|gtd|gte)\b", r"\1 \2"),
-    # Mercedes codes: "c 220" → "c220", "c 63" → "c63"; BMW "m 135i" → "m135i"
+    # Mercedes codes: "c 220" → "c220", "c 63" → "c63" (Mercedes numbers only, so Porsche
+    # "911 Turbo S 991" / "Boxster S 987" keep their trim); BMW "m 135i" → "m135i"
     (r"\b(a|b|c|e|s|g|r|v|x|cl|cla|cls|clk|gl|gla|glb|glc|gle|gls|ml|sl|slc|slk)\s"
-     r"(\d{3}|35|43|45|53|55|63|65)\b", r"\1\2"),
+     r"([1-6]\d[05]|35|43|45|53|55|63|65)\b(?!\s?(?:tdi|tsi|tfsi|ps|cdti|tdci|hdi|cc))", r"\1\2"),
     (r"\bm\s(\d{3}\s?[id])\b", r"m\1"),
     # code + glued trim: "320dse" → "320d se"
     (r"\b([a-z]{0,3}\d{2,3}(?:d|i|e|is|sd))(se|sport|es)\b", r"\1 \2"),

@@ -982,3 +982,348 @@ BMW_MODELS = (
     SEVEN_SERIES, EIGHT_SERIES, Z3, Z4, Z8, X1, X2, X3, X4, X5, X6, X7, XM,
     I3, I4, I5, I7, I8, IX, IX1, IX2, IX3,
 )
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Alpina (its own make: BMW-based, priced well above the BMW it is built on)
+# ═════════════════════════════════════════════════════════════════════════════
+
+_ALPINA_TRIMS = (
+    _std("Biturbo", "biturbo", ("biturbo", "bi turbo", "bi-turbo"), tier=3),
+    _std("Edition", "edition", ("edition 99", "edition 50", "anniversary edition"), tier=4),
+    _std("Lang", "lang", ("lang", "lwb"), tier=3),
+)
+
+
+def _alpina(name, gens, body, segment, trims=()) -> Model:
+    code = name.lower()
+    return Model(name=name, slug=code.replace(" ", "-"),
+                 aliases=_uniq((code, code.replace(" ", ""), f"alpina {code}")),
+                 generations=tuple(gens), trims=tuple(trims) + _ALPINA_TRIMS, body_types=body, segment=segment)
+
+
+ALPINA_MODELS = (
+    _alpina("B3", (
+        _gen("e46", "E46", (2000, 2006), ("e46",), engines=(
+            _e("B3 3.3", 3300, "petrol", 280, (2000, 2002)), _e("B3 S 3.4", 3400, "petrol", 305, (2002, 2006)))),
+        _gen("e90", "E90", (2007, 2013), ("e90", "e91", "e92", "e93"), engines=(
+            _e("B3 Biturbo 3.0", 2979, "petrol", 360, (2007, 2013)),
+            _e("B3 S Biturbo 3.0", 2979, "petrol", 400, (2010, 2013)))),
+        _gen("f30", "F30", (2013, 2019), ("f30", "f31"), engines=(
+            _e("B3 Biturbo 3.0 F30", 2979, "petrol", 410, (2013, 2019)),)),
+        _gen("g20", "G20", (2019, 2027), ("g20", "g21"), engines=(
+            _e("B3 3.0 G20", 2993, "petrol", 462, (2019, 2027)),)),
+    ), ("saloon", "estate", "coupe", "convertible"), "exec",
+        (_std("B3 S", "b3-s", ("b3 s", "b3s"), tier=4),)),
+    _alpina("B4", (
+        _gen("f32", "F32", (2014, 2020), ("f32", "f33", "f36"), engines=(
+            _e("B4 Biturbo 3.0", 2979, "petrol", 410, (2014, 2020)),)),
+        _gen("g22", "G22", (2021, 2027), ("g22", "g23", "g26"), engines=(
+            _e("B4 Gran Coupe 3.0", 2993, "petrol", 495, (2021, 2027)),)),
+    ), ("coupe", "convertible", "hatchback"), "exec", (_std("B4 S", "b4-s", ("b4 s", "b4s"), tier=4),)),
+    _alpina("B5", (
+        _gen("e60", "E60", (2005, 2010), ("e60", "e61"), engines=(_e("B5 4.4 V8", 4398, "petrol", 500, (2005, 2010)),)),
+        _gen("f10", "F10", (2010, 2017), ("f10", "f11"), engines=(_e("B5 Biturbo 4.4", 4395, "petrol", 540, (2010, 2017)),)),
+        _gen("g30", "G30", (2017, 2023), ("g30", "g31"), engines=(_e("B5 Biturbo 4.4 G30", 4395, "petrol", 608, (2017, 2023)),)),
+    ), ("saloon", "estate"), "exec"),
+    _alpina("B6", (
+        _gen("e63", "E63", (2005, 2010), ("e63", "e64"), engines=(_e("B6 4.4 V8", 4398, "petrol", 500, (2005, 2010)),)),
+        _gen("f12", "F12", (2011, 2018), ("f12", "f13", "f06"), engines=(_e("B6 Biturbo 4.4", 4395, "petrol", 540, (2011, 2018)),)),
+    ), ("coupe", "convertible", "saloon"), "luxury"),
+    _alpina("B7", (
+        _gen("e65", "E65", (2003, 2008), ("e65", "e66"), engines=(_e("B7 4.4 V8", 4398, "petrol", 500, (2003, 2008)),)),
+        _gen("f01", "F01", (2010, 2015), ("f01", "f02"), engines=(_e("B7 Biturbo 4.4", 4395, "petrol", 507, (2010, 2015)),)),
+        _gen("g11", "G11", (2016, 2022), ("g11", "g12"), engines=(_e("B7 4.4 G11", 4395, "petrol", 608, (2016, 2022)),)),
+    ), ("saloon",), "luxury"),
+    _alpina("B8", (_gen("g14", "G14", (2021, 2027), ("g16",), engines=(
+        _e("B8 Gran Coupe 4.4", 4395, "petrol", 621, (2021, 2027)),)),), ("saloon",), "luxury"),
+    _alpina("B10", (_gen("e39", "E39", (1997, 2004), ("e39",), engines=(
+        _e("B10 3.3", 3300, "petrol", 280, (1997, 2004)), _e("B10 V8 4.6", 4619, "petrol", 340, (1997, 2004)))),),
+        ("saloon", "estate"), "exec"),
+    _alpina("B12", (_gen("e38", "E38", (1995, 2001), ("e38",), engines=(
+        _e("B12 5.7 V12", 5646, "petrol", 387, (1995, 2001)),)),), ("saloon",), "luxury"),
+    _alpina("D3", (
+        _gen("e90", "E90", (2005, 2012), ("e90", "e91", "e92"), engines=(_e("D3 2.0 Biturbo", 1995, "diesel", 214, (2005, 2012)),)),
+        _gen("f30", "F30", (2013, 2019), ("f30", "f31"), engines=(_e("D3 Biturbo 3.0", 2993, "diesel", 350, (2013, 2019)),)),
+        _gen("g20", "G20", (2020, 2027), ("g20", "g21"), engines=(_e("D3 S 3.0", 2993, "diesel", 355, (2020, 2027)),)),
+    ), ("saloon", "estate"), "exec"),
+    _alpina("D4", (_gen("f32", "F32", (2014, 2020), ("f32", "f33", "f36"), engines=(
+        _e("D4 Biturbo 3.0", 2993, "diesel", 350, (2014, 2020)),)),), ("coupe", "convertible"), "exec"),
+    _alpina("D5", (
+        _gen("f10", "F10", (2014, 2017), ("f10", "f11"), engines=(_e("D5 Biturbo 3.0", 2993, "diesel", 350, (2014, 2017)),)),
+        _gen("g30", "G30", (2017, 2023), ("g30", "g31"), engines=(_e("D5 S 3.0", 2993, "diesel", 408, (2017, 2023)),)),
+    ), ("saloon", "estate"), "exec"),
+    _alpina("XD3", (
+        _gen("f25", "F25", (2013, 2017), ("f25",), engines=(_e("XD3 Biturbo 3.0", 2993, "diesel", 350, (2013, 2017)),)),
+        _gen("g01", "G01", (2018, 2024), ("g01",), engines=(_e("XD3 3.0 G01", 2993, "diesel", 388, (2018, 2024)),)),
+    ), ("suv",), "suv"),
+    _alpina("XD4", (_gen("g02", "G02", (2018, 2024), ("g02",), engines=(
+        _e("XD4 3.0", 2993, "diesel", 388, (2018, 2024)),)),), ("suv",), "suv"),
+    _alpina("XB7", (_gen("g07", "G07", (2020, 2027), ("g07",), engines=(
+        _e("XB7 4.4 V8", 4395, "petrol", 621, (2020, 2027)),)),), ("suv",), "suv"),
+    _alpina("Roadster", (
+        _gen("e52", "Z8", (2003, 2003), ("e52",), ("z8", "v8 roadster"), engines=(
+            _e("Roadster V8 4.8", 4837, "petrol", 381, (2003, 2003)),)),
+        _gen("e85", "Z4", (2006, 2008), ("e85",), ("roadster s", "z4"), engines=(
+            _e("Roadster S 3.4", 3400, "petrol", 300, (2006, 2008)),)),
+    ), ("convertible",), "sports"),
+)
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+# Mini
+# ═════════════════════════════════════════════════════════════════════════════
+
+# Engines, by generation / model family.
+_R50_ONE = _e("One 1.6 R50", 1598, "petrol", 90, (2001, 2006), ("one 1.6",))
+_R50_ONE_D = _e("One D 1.4 R50", 1364, "diesel", 88, (2003, 2006), ("one d 1.4", "1.4 d"))
+_R50_COOPER = _e("Cooper 1.6 R50", 1598, "petrol", 115, (2001, 2006), ("cooper 1.6",))
+_R53_COOPER_S = _e("Cooper S 1.6 Supercharged", 1598, "petrol", 170, (2002, 2006), ("supercharged", "w11"))
+_R53_JCW = _e("JCW 1.6 Supercharged", 1598, "petrol", 210, (2003, 2006), ("jcw supercharged",))
+_R53_GP = _e("GP 1.6 Supercharged", 1598, "petrol", 218, (2006, 2006))
+_R56_ONE = _e("One 1.4 R56", 1397, "petrol", 95, (2007, 2014), ("one 1.4",))
+_R56_FIRST = _e("First 1.4", 1397, "petrol", 75, (2009, 2010), ("first 1.4",))
+_R56_COOPER = _e("Cooper 1.6 R56", 1598, "petrol", 122, (2006, 2014), ("cooper 1.6",))
+_R56_ONE_D = _e("One D 1.6 R56", 1598, "diesel", 90, (2009, 2014), ("one d 1.6",))
+_R56_COOPER_D = _e("Cooper D 1.6 R56", 1598, "diesel", 112, (2007, 2014), ("cooper d 1.6",))
+_R56_COOPER_S = _e("Cooper S 1.6 Turbo", 1598, "petrol", 184, (2006, 2014), ("n14", "n18", "1.6 turbo"))
+_R56_COOPER_SD = _e("Cooper SD 2.0 R56", 1995, "diesel", 143, (2011, 2014), ("cooper sd 2.0",))
+_R56_JCW = _e("JCW 1.6 Turbo", 1598, "petrol", 211, (2008, 2014))
+_R56_GP = _e("GP 1.6 Turbo", 1598, "petrol", 218, (2012, 2013))
+_F56_ONE = _e("One 1.2/1.5 F56", 1499, "petrol", 102, (2014, 2024), ("one 1.2", "one 1.5"))
+_F56_FIRST = _e("First 1.2", 1198, "petrol", 75, (2014, 2016), ("first 1.2",))
+_F56_ONE_D = _e("One D 1.5 F56", 1496, "diesel", 95, (2014, 2018), ("one d 1.5",))
+_F56_COOPER = _e("Cooper 1.5 F56", 1499, "petrol", 136, (2014, 2024), ("cooper 1.5",))
+_F56_COOPER_D = _e("Cooper D 1.5 F56", 1496, "diesel", 116, (2014, 2018), ("cooper d 1.5",))
+_F56_COOPER_S = _e("Cooper S 2.0 F56", 1998, "petrol", 192, (2014, 2024), ("cooper s 2.0",))
+_F56_COOPER_SD = _e("Cooper SD 2.0 F56", 1995, "diesel", 170, (2014, 2018), ("cooper sd 2.0",))
+_F56_COOPER_SE = _ev("Cooper SE F56", 184, (2020, 2024), ("mini electric", "cooper electric", "32.6kwh"))
+_F56_JCW = _e("JCW 2.0 F56", 1998, "petrol", 231, (2015, 2024))
+_F56_GP = _e("GP 2.0 F56", 1998, "petrol", 306, (2020, 2021))
+_F66_COOPER = _e("Cooper C 1.5", 1499, "petrol", 156, (2024, 2027), ("cooper c",))
+_F66_COOPER_S = _e("Cooper S 2.0 F66", 1998, "petrol", 204, (2024, 2027))
+_F66_JCW = _e("JCW 2.0 F66", 1998, "petrol", 231, (2024, 2027))
+_J01_COOPER_E = _ev("Cooper E J01", 184, (2024, 2027), ("cooper e",))
+_J01_COOPER_SE = _ev("Cooper SE J01", 218, (2024, 2027))
+_J01_JCW_E = _ev("JCW Electric", 258, (2024, 2027), ("jcw electric", "john cooper works electric", "jcw e"))
+
+_MINI_PERF_EXCL = ("cooper sd", "cooper s d", "cooper se", "cooper s e", "s e all4", "se all4")
+_JCW_EXCL = ("cooper s", "jcw pack", "jcw kit", "jcw aero", "jcw styling", "jcw trim", "jcw sport",
+             "jcw seats", "jcw wheels", "jcw alloys", "jcw bodykit", "jcw body kit", "jcw interior",
+             "john cooper works pack", "john cooper works kit", "john cooper works styling",
+             "jcw gp", "john cooper works gp", "gp2", "gp3", "gp 2", "gp 3")
+
+_MINI_PACKS = (
+    _std("Pepper", "pepper", ("pepper", "pepper pack"), tier=2),
+    _std("Salt", "salt", ("salt", "salt pack"), tier=2),
+    _std("Chili", "chili", ("chili", "chilli", "chili pack", "chilli pack"), tier=3),
+    _std("Classic", "classic", ("classic", "classic trim"), tier=2, excludes=("classic mini", "mini classic")),
+    _std("Exclusive", "exclusive", ("exclusive", "exclusive trim"), tier=3),
+    _std("Sport", "sport", ("sport", "sport trim", "sport pack", "jcw sport"), tier=4),
+    _std("Level 1", "level-1", ("level 1",), tier=2),
+    _std("Level 2", "level-2", ("level 2",), tier=3),
+    _std("Level 3", "level-3", ("level 3",), tier=3),
+    _std("Shadow Edition", "shadow-edition", ("shadow edition",), tier=3),
+    _std("Seven", "seven", ("seven", "mini seven", "seven edition"), tier=3),
+    _std("Special Edition", "special-edition",
+         ("bayswater", "mayfair", "park lane", "baker street", "camden", "hyde park", "knightsbridge",
+          "soho", "sidewalk", "resolute edition", "multitone edition", "untold edition", "rockingham gt",
+          "60 years edition", "heddon street", "piccadilly", "oxford edition", "shoreditch", "delaney edition"),
+         tier=3),
+)
+
+
+def _mini_trims(one=(), one_d=(), first=(), cooper=(), cooper_d=(), cooper_s=(), cooper_sd=(),
+                cooper_se=(), cooper_e=(), jcw=(), gp=(), gp_gens=(), extra_alias=None) -> tuple[Trim, ...]:
+    """Mini's engine-named trims (One … JCW, GP) plus equipment packs. Empty engine sets are skipped."""
+    xa = extra_alias or {}
+    out = []
+    if one:
+        out.append(_std("One", "one", ("one", "mini one") + xa.get("one", ()), tier=1,
+                        excludes=("one d", "oned", "one diesel")))
+    if one_d:
+        out.append(_std("One D", "one-d", ("one d", "oned", "one diesel"), tier=1))
+    if first:
+        out.append(_std("First", "first", ("mini first",), tier=1))
+    if cooper:
+        out.append(_std("Cooper", "cooper", ("cooper", "cooper c") + xa.get("cooper", ()), tier=2,
+                        excludes=("cooper s", "cooper d", "cooper sd", "cooper se", "cooper e", "cooper s e",
+                                  "john cooper works", "jcw")))
+    if cooper_d:
+        out.append(_std("Cooper D", "cooper-d", ("cooper d", "cooperd", "cooper diesel") + xa.get("cooper-d", ()),
+                        tier=2))
+    if cooper_sd:
+        out.append(_std("Cooper SD", "cooper-sd", ("cooper sd", "coopersd", "cooper s d") + xa.get("cooper-sd", ()),
+                        tier=3))
+    if cooper_se:
+        out.append(_std("Cooper SE", "cooper-se",
+                        ("cooper se", "cooper s e", "cooperse", "se all4", "cooper se all4", "cooper s e all4",
+                         "mini electric", "cooper electric") + xa.get("cooper-se", ()), tier=3))
+    if cooper_e:
+        out.append(_std("Cooper E", "cooper-e", ("cooper e",) + xa.get("cooper-e", ()), tier=2,
+                        excludes=("cooper se",)))
+    if cooper_s:
+        out.append(_perf("Cooper S", "cooper-s", ("cooper s", "coopers", "cooper-s") + xa.get("cooper-s", ()),
+                         "hot", cooper_s, excludes=_MINI_PERF_EXCL + ("cooper s gp", "gp kit")))
+    if jcw:
+        out.append(_perf("John Cooper Works", "john-cooper-works",
+                         ("john cooper works", "jcw", "j c w", "john cooper work", "johncooperworks"),
+                         "super", jcw, excludes=_JCW_EXCL))
+    if gp:
+        out.append(_perf("GP", "gp", ("jcw gp", "john cooper works gp", "cooper s gp", "mini gp", "gp2", "gp3",
+                                      "gp 2", "gp 3", "gp kit", "jcw gp2", "jcw gp3"),
+                         "super", gp, generations=gp_gens))
+    return tuple(out) + _MINI_PACKS
+
+
+_MINI_BODY_WORDS = ("convertible", "cabrio", "cabriolet", "clubman", "countryman", "paceman", "coupe",
+                    "roadster", "aceman", "clubvan")
+
+MINI_HATCH = Model(
+    name="Hatch", slug="hatch",
+    aliases=("hatch", "hatchback", "hardtop", "hard top", "mini cooper", "mini one", "cooper", "one",
+             "john cooper works", "jcw"),
+    excludes=_MINI_BODY_WORDS + ("classic mini", "mini classic", "austin mini", "rover mini"),
+    segment="supermini", body_types=("hatchback",),
+    generations=(
+        _gen("r50", "R50/R53", (2001, 2006), ("r50", "r53"), ("mk1", "1st gen")),
+        _gen("r56", "R56", (2006, 2014), ("r56",), ("mk2", "2nd gen"), facelift=2010),
+        _gen("f56", "F56", (2014, 2024), ("f56", "f55"), ("mk3", "3rd gen"), facelift=2018),
+        _gen("f66", "F66/J01", (2024, 2027), ("f66", "f65", "j01"), ("mk4", "4th gen")),
+    ),
+    trims=_mini_trims(
+        one=(_R50_ONE, _R56_ONE, _F56_ONE), one_d=(_R50_ONE_D, _R56_ONE_D, _F56_ONE_D),
+        first=(_R56_FIRST, _F56_FIRST), cooper=(_R50_COOPER, _R56_COOPER, _F56_COOPER, _F66_COOPER),
+        cooper_d=(_R56_COOPER_D, _F56_COOPER_D), cooper_s=(_R53_COOPER_S, _R56_COOPER_S, _F56_COOPER_S, _F66_COOPER_S),
+        cooper_sd=(_R56_COOPER_SD, _F56_COOPER_SD), cooper_se=(_F56_COOPER_SE, _J01_COOPER_SE),
+        cooper_e=(_J01_COOPER_E,), jcw=(_R53_JCW, _R56_JCW, _F56_JCW, _F66_JCW, _J01_JCW_E),
+        gp=(_R53_GP, _R56_GP, _F56_GP), gp_gens=("r50", "r56", "f56")),
+)
+
+MINI_CONVERTIBLE = Model(
+    name="Convertible", slug="convertible", aliases=("convertible", "cabrio", "cabriolet"),
+    excludes=("roadster",), segment="supermini", body_types=("convertible",),
+    generations=(
+        _gen("r52", "R52", (2004, 2008), ("r52",), ("mk1",)),
+        _gen("r57", "R57", (2009, 2015), ("r57",), ("mk2",)),
+        _gen("f57", "F57", (2016, 2024), ("f57",), ("mk3",), facelift=2018),
+        _gen("f67", "F67", (2024, 2027), ("f67",), ("mk4",)),
+    ),
+    trims=_mini_trims(
+        one=(_R50_ONE, _R56_ONE, _F56_ONE), cooper=(_R50_COOPER, _R56_COOPER, _F56_COOPER, _F66_COOPER),
+        cooper_d=(_R56_COOPER_D, _F56_COOPER_D), cooper_sd=(_R56_COOPER_SD, _F56_COOPER_SD),
+        cooper_s=(_R53_COOPER_S, _R56_COOPER_S, _F56_COOPER_S, _F66_COOPER_S),
+        cooper_se=(_ev("Cooper SE Convertible", 184, (2023, 2024)),),
+        jcw=(_R53_JCW, _R56_JCW, _F56_JCW, _F66_JCW)),
+)
+
+_COUNTRYMAN_XA = {"cooper": ("countryman c",), "cooper-s": ("countryman s", "s all4"),
+                  "cooper-d": ("countryman d",), "cooper-e": ("countryman e",),
+                  "cooper-se": ("countryman se",)}
+
+MINI_COUNTRYMAN = Model(
+    name="Countryman", slug="countryman", aliases=("countryman", "country man"),
+    segment="suv", body_types=("suv", "hatchback"),
+    generations=(
+        _gen("r60", "R60", (2010, 2017), ("r60",), ("mk1",), facelift=2014),
+        _gen("f60", "F60", (2017, 2024), ("f60",), ("mk2",), facelift=2020),
+        _gen("u25", "U25", (2024, 2027), ("u25",), ("mk3",)),
+    ),
+    trims=_mini_trims(
+        one=(_e("One 1.6 R60", 1598, "petrol", 98, (2010, 2017)), _e("One 1.5 F60", 1499, "petrol", 102, (2017, 2024))),
+        one_d=(_e("One D 1.6 R60", 1598, "diesel", 90, (2010, 2017)), _e("One D 1.5 F60", 1496, "diesel", 116, (2017, 2019))),
+        cooper=(_e("Cooper 1.6 R60", 1598, "petrol", 122, (2010, 2017)),
+                _e("Cooper 1.5 F60", 1499, "petrol", 136, (2017, 2024)),
+                _e("Countryman C 1.5", 1499, "petrol", 170, (2024, 2027))),
+        cooper_d=(_e("Cooper D 1.6 R60", 1598, "diesel", 112, (2010, 2017)),
+                  _e("Cooper D 2.0 F60", 1995, "diesel", 150, (2017, 2024)),
+                  _e("Countryman D 2.0", 1995, "diesel", 163, (2024, 2027))),
+        cooper_sd=(_e("Cooper SD 2.0 R60", 1995, "diesel", 143, (2011, 2017)),
+                   _e("Cooper SD 2.0 F60", 1995, "diesel", 190, (2017, 2021))),
+        cooper_s=(_e("Cooper S 1.6 R60", 1598, "petrol", 184, (2010, 2017)),
+                  _e("Cooper S 2.0 F60", 1998, "petrol", 178, (2017, 2024)),
+                  _e("Countryman S ALL4 2.0", 1998, "petrol", 218, (2024, 2027))),
+        cooper_se=(_e("Cooper SE ALL4 1.5 PHEV", 1499, "plugin-hybrid", 224, (2017, 2024), ("phev",)),
+                   _ev("Countryman SE ALL4", 313, (2024, 2027))),
+        cooper_e=(_ev("Countryman E", 204, (2024, 2027)),),
+        jcw=(_e("JCW 1.6 R60", 1598, "petrol", 218, (2012, 2017)),
+             _e("JCW 2.0 F60", 1998, "petrol", 306, (2017, 2024)),
+             _e("JCW 2.0 U25", 1998, "petrol", 317, (2024, 2027))),
+        extra_alias=_COUNTRYMAN_XA),
+)
+
+MINI_CLUBMAN = Model(
+    name="Clubman", slug="clubman", aliases=("clubman", "club man"), excludes=("clubvan",),
+    segment="supermini", body_types=("estate",),
+    generations=(
+        _gen("r55", "R55", (2007, 2014), ("r55",), ("mk1",), facelift=2010),
+        _gen("f54", "F54", (2015, 2024), ("f54",), ("mk2",), facelift=2019),
+    ),
+    trims=_mini_trims(
+        one=(_R56_ONE, _e("One 1.5 F54", 1499, "petrol", 102, (2015, 2024))),
+        one_d=(_R56_ONE_D, _e("One D 1.5 F54", 1496, "diesel", 116, (2015, 2018))),
+        cooper=(_R56_COOPER, _F56_COOPER),
+        cooper_d=(_R56_COOPER_D, _e("Cooper D 2.0 F54", 1995, "diesel", 150, (2015, 2021))),
+        cooper_sd=(_R56_COOPER_SD, _e("Cooper SD 2.0 F54", 1995, "diesel", 190, (2015, 2021))),
+        cooper_s=(_R56_COOPER_S, _e("Cooper S 2.0 F54", 1998, "petrol", 192, (2015, 2024))),
+        jcw=(_R56_JCW, _e("JCW 2.0 F54", 1998, "petrol", 306, (2016, 2024)))),
+)
+
+MINI_PACEMAN = Model(
+    name="Paceman", slug="paceman", aliases=("paceman", "pace man"), segment="suv", body_types=("suv", "coupe"),
+    generations=(_gen("r61", "R61", (2013, 2016), ("r61",)),),
+    trims=_mini_trims(
+        cooper=(_R56_COOPER,), cooper_d=(_R56_COOPER_D,), cooper_sd=(_R56_COOPER_SD,),
+        cooper_s=(_R56_COOPER_S,), jcw=(_e("JCW 1.6 R61", 1598, "petrol", 218, (2013, 2016)),)),
+)
+
+MINI_COUPE = Model(
+    name="Coupe", slug="coupe", aliases=("coupe", "mini coupe"), segment="supermini", body_types=("coupe",),
+    excludes=("paceman", "clubman", "countryman"),
+    generations=(_gen("r58", "R58", (2011, 2015), ("r58",)),),
+    trims=_mini_trims(cooper=(_R56_COOPER,), cooper_sd=(_R56_COOPER_SD,), cooper_s=(_R56_COOPER_S,),
+                      jcw=(_R56_JCW,)),
+)
+
+MINI_ROADSTER = Model(
+    name="Roadster", slug="roadster", aliases=("roadster", "mini roadster"), segment="supermini",
+    body_types=("convertible",),
+    generations=(_gen("r59", "R59", (2012, 2015), ("r59",)),),
+    trims=_mini_trims(cooper=(_R56_COOPER,), cooper_sd=(_R56_COOPER_SD,), cooper_s=(_R56_COOPER_S,),
+                      jcw=(_R56_JCW,)),
+)
+
+MINI_ACEMAN = Model(
+    name="Aceman", slug="aceman", aliases=("aceman", "ace man"), segment="supermini",
+    body_types=("hatchback", "suv"),
+    generations=(_gen("j05", "J05", (2024, 2027), ("j05",)),),
+    trims=_mini_trims(cooper_e=(_ev("Aceman E", 184, (2024, 2027)),),
+                      cooper_se=(_ev("Aceman SE", 218, (2024, 2027)),),
+                      jcw=(_ev("Aceman JCW", 258, (2025, 2027)),),
+                      extra_alias={"cooper-e": ("aceman e",), "cooper-se": ("aceman se",)}),
+)
+
+MINI_CLUBVAN = Model(
+    name="Clubvan", slug="clubvan", aliases=("clubvan", "club van"), segment="van", body_types=("van",),
+    generations=(_gen("r55", "R55", (2013, 2014), ("r55",)),),
+    trims=_mini_trims(cooper=(_R56_COOPER,), cooper_d=(_R56_COOPER_D,), one=(_R56_ONE,)),
+)
+
+MINI_CLASSIC = Model(
+    name="Mini (Classic)", slug="classic",
+    aliases=("classic mini", "mini classic", "austin mini", "rover mini", "mini mayfair", "mini sprite",
+             "mini 1000", "mini 1275"),
+    segment="city", body_types=("hatchback",),
+    generations=(_gen("rover", "Rover era", (1985, 2000), extra=("mk6", "mk7", "rover")),),
+    trims=(
+        _std("City", "city", ("city", "city e"), tier=1),
+        _std("Sprite", "sprite", ("sprite",), tier=1),
+        _std("Mayfair", "mayfair", ("mayfair",), tier=2),
+        _std("Cooper", "cooper", ("cooper", "cooper 1.3", "cooper 1275", "cooper sport"), tier=3,
+             performance="warm"),
+        _std("Knightsbridge", "knightsbridge", ("knightsbridge",), tier=3),
+    ),
+)
+
+MINI_MODELS = (MINI_HATCH, MINI_CONVERTIBLE, MINI_COUNTRYMAN, MINI_CLUBMAN, MINI_PACEMAN, MINI_COUPE,
+               MINI_ROADSTER, MINI_ACEMAN, MINI_CLUBVAN, MINI_CLASSIC)

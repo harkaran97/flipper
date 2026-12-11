@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
 from app.services.vehicle_identity.catalogue import all_makes  # noqa: E402
 from app.services.vehicle_identity.catalogue.rest import MAKES  # noqa: E402
+from app.services.vehicle_identity.normalise import normalise  # noqa: E402
 from app.services.vehicle_identity.schema import FUELS, PERFORMANCE_CLASSES  # noqa: E402
 
 SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -27,6 +28,10 @@ EXPECTED_MAKES = {
 # Alias strings deliberately shared by two trims of one model: (make, model, alias).
 # None so far — shared Kia numbered-trim aliases are generated per trim number.
 SHARED_ALIASES: set[tuple[str, str, str]] = set()
+
+# Model phrases of one make that may overlap word-wise (the overlap never occurs in a real
+# title): (make, phrase ending, phrase starting).
+MODEL_OVERLAPS_OK = {("rover", "city rover"), ("jaguar", "xj s")}
 
 
 def _models():
@@ -173,7 +178,7 @@ def test_performance_derivatives_are_distinct_badges():
 
 
 def test_kia_numbered_trim_regexes():
-    two = _trim("kia", "sportage", "2")
+    two = _trim("kia", "sportage", "grade-2")
     regexes = [re.compile(a[3:]) for a in two.aliases if a.startswith("re:")]
 
     def hit(text):
@@ -183,6 +188,46 @@ def test_kia_numbered_trim_regexes():
     assert hit("kia sportage 1.7 crdi 2 5dr")
     assert not hit("kia sportage 2.0 crdi kx-2")
     assert not hit("kia sportage 1.6 gdi 3 5dr")
+    for trim in _model("kia", "picanto").trims:
+        for phrase in (trim.name, trim.slug):
+            assert not normalise(phrase).isdigit(), phrase
+
+
+def _phrases(aliases, name, slug):
+    """The phrases the decoder builds for an entry (aliases + name + slug, normalised)."""
+    out = set()
+    for a in (*aliases, name, slug.replace("-", " ")):
+        if a and not a.startswith("re:"):
+            out.add(normalise(a, drop_noise=False))
+    return out
+
+
+def _overlaps(items):
+    """(p, q) pairs where the end of phrase p is the start of a longer phrase q: the decoder
+    scans phrases left to right without overlap, so p would swallow the start of q."""
+    for p, owner_p in items:
+        pw = p.split()
+        for q, owner_q in items:
+            qw = q.split()
+            if owner_p != owner_q and any(pw[-k:] == qw[:k] and len(qw) > k for k in range(1, len(pw))):
+                yield p, q
+
+
+def test_model_prefixed_trim_aliases_never_swallow_another_trim():
+    """'ev6 gt' would eat the 'gt' of 'ev6 gt line' — a trim alias that starts with the
+    model's own name must not overlap the start of another trim's phrase."""
+    for make, model in _models():
+        model_words = {normalise(a, drop_noise=False) for a in (*model.aliases, model.name)}
+        items = [(p, t.slug) for t in model.trims for p in _phrases(t.aliases, t.name, t.slug)]
+        for p, q in _overlaps(items):
+            assert not any(p.startswith(m + " ") for m in model_words), (model.slug, p, q)
+
+
+def test_model_phrases_do_not_swallow_each_other():
+    for make in MAKES:
+        items = [(p, m.slug) for m in make.models for p in _phrases(m.aliases, m.name, m.slug)]
+        for p, q in _overlaps(items):
+            assert (make.slug, p) in MODEL_OVERLAPS_OK, (make.slug, p, q)
 
 
 def test_ceed_excludes_proceed_and_xceed():
