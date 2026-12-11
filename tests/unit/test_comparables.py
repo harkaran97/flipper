@@ -1,8 +1,9 @@
 """
 test_comparables.py
 
-Unit tests for TASK_041 — cleaning comparables, parsing raw LinkUp results and
-combining one honest valuation with its evidence.
+Unit tests for TASK_041 — cleaning comparables (self, spares, identity match,
+duplicates, mileage, outliers), parsing raw LinkUp results and combining one honest
+valuation with its evidence.
 
 Run from backend/ directory:
     python -m pytest ../tests/unit/test_comparables.py -v
@@ -13,10 +14,12 @@ import sys
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../../backend"))
 
 from app.adapters.linkup.search import build_comparables_query, mileage_band
+from app.services.equivalents import spec_of
 from app.services.comparables import (
     Comparable,
-    clean_comparables,
     combine_valuation,
+    match_comparables,
+    select_tier,
     item_number,
     parse_linkup_results,
     source_label,
@@ -37,24 +40,30 @@ def test_item_number():
     assert item_number(None) is None
 
 
-def test_clean_drops_self_spares_mismatch_duplicates_and_outliers():
+def test_clean_drops_self_spares_other_cars_duplicates_mileage_and_outliers():
+    subject = spec_of({"make": "Nissan", "model": "Juke", "year": 2018}, "2018 Nissan Juke 1.6 Tekna")
     comps = [
-        c("2018 Nissan Juke Tekna", 850000, "https://www.ebay.co.uk/itm/1", 2018, 60000),
-        c("2018 Nissan Juke Acenta", 820000, "https://www.ebay.co.uk/itm/2", 2018, 55000),
+        c("2018 Nissan Juke 1.6 Tekna", 850000, "https://www.ebay.co.uk/itm/1", 2018, 60000),
+        c("2018 Nissan Juke 1.6 Tekna", 820000, "https://www.ebay.co.uk/itm/2", 2018, 55000),
         c("2018 Juke spares or repair", 300000, "https://www.ebay.co.uk/itm/3"),
         c("Juke non runner", 250000, "https://www.ebay.co.uk/itm/4"),
         c("2018 Juke this car", 250000, SELF_URL + "?hash=x"),
-        c("2014 Nissan Juke", 600000, "https://www.ebay.co.uk/itm/5", 2014),
-        c("2018 Juke high miles", 500000, "https://www.ebay.co.uk/itm/6", 2018, 140000),
-        c("2018 Juke Tekna", 850000, "https://www.ebay.co.uk/itm/1?x=1", 2018),
-        c("2018 Juke cherished plate", 3_000_000, "https://www.ebay.co.uk/itm/7", 2018),
-        c("2019 Nissan Juke N-Connecta", 900000, "https://www.ebay.co.uk/itm/8", 2019, 62000),
+        c("2010 Nissan Qashqai 1.6", 600000, "https://www.ebay.co.uk/itm/5", 2010),
+        c("2018 Nissan Juke 1.6 Tekna", 500000, "https://www.ebay.co.uk/itm/6", 2018, 140000),
+        c("2018 Nissan Juke 1.6 Tekna", 850000, "https://www.ebay.co.uk/itm/1?x=1", 2018),
+        c("2018 Nissan Juke 1.6 Tekna", 3_000_000, "https://www.ebay.co.uk/itm/7", 2018, 61000),
+        c("2018 Nissan Juke 1.6 Tekna", 900000, "https://www.ebay.co.uk/itm/8", 2018, 62000),
+        c("2018 Nissan Juke 1.6 Tekna", 870000, "https://www.ebay.co.uk/itm/9", 2018, 58000),
+        c("2018 Nissan Juke 1.6 Tekna", 860000, "https://www.ebay.co.uk/itm/10", 2018, 59000),
     ]
-    used, ignored = clean_comparables(comps, self_item_number=item_number(SELF_ID), self_url=SELF_URL,
-                                      year=2018, mileage=60000)
-    assert [x.url for x in used] == ["https://www.ebay.co.uk/itm/1", "https://www.ebay.co.uk/itm/2",
-                                     "https://www.ebay.co.uk/itm/8"]
-    assert ignored == {"self": 1, "not_roadworthy": 2, "mismatch": 2, "duplicate": 1, "outlier": 1}
+    kept, ignored, rejected = match_comparables(comps, subject, self_item_number=item_number(SELF_ID),
+                                                self_url=SELF_URL, make_hint="Nissan")
+    assert ignored == {"self": 1, "not_roadworthy": 2, "model": 1, "duplicate": 1}
+    assert [r[0].url for r in rejected] == ["https://www.ebay.co.uk/itm/5"]
+    tier, used, sel_ignored = select_tier(kept, 60000, max_n=12)
+    assert tier == "exact"
+    assert sorted(x.url for x in used) == sorted(f"https://www.ebay.co.uk/itm/{i}" for i in (1, 2, 8, 9, 10))
+    assert sel_ignored == {"mismatch": 1, "outlier": 1}
 
 
 def test_parse_linkup_keeps_single_price_skips_list_and_priceless():

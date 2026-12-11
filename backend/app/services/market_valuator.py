@@ -73,7 +73,6 @@ from app.services.comparables import (
 )
 from app.services.equivalents import (
     Spec,
-    comparable_specifics,
     display_names,
     equivalent_key,
     make_aliases,
