@@ -57,61 +57,6 @@ _MERC_CODE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Performance markers by make. Each pattern is matched on lowercased model + trim + title.
-# Trims that borrow the badge are excluded by negative lookaheads.
-_NOT_LINE = r"(?![- ]?line\b)"
-_PERFORMANCE: dict[str, list[tuple[str, str | None]]] = {
-    "bmw": [
-        (r"\b1\s?m\b(?![- ]?sport)", "1M"),
-        (r"\bm\d{3}[id]\b", None),                    # M135i, M140i, M240i, M340i, M550d
-        (r"\b[xs]drive\s?m\d{2}[id]\b|\bm50[id]\b", None),
-        (r"\bm[2-8]\b(?![- ]?sport)", None),          # M2…M8, never "M Sport"
-        (r"\b[xz][3-7]\s?m\b(?![- ]?(sport|performance))(?!\d)", None),
-    ],
-    "audi": [
-        (r"\brs\s?q?[1-8]\b", None),                  # RS3, RS 4, RSQ3, RS6
-        (r"\bsq[2578]\b", None),
-        (r"\bs[1-8]\b", None),                        # S1…S8 (S line has no digit)
-        (r"\btts\b|\btt\s?rs\b|\br8\b", None),
-    ],
-    "mercedes-benz": [
-        (r"\b(a|c|e|s|cla|cls|gla|glc|gle|g|sl|slk|ml|cl|clk)\s?(35|43|45|55|63|65)\b", None),
-        (r"\bamg\b(?![- ]?(line|sport)\b)", "AMG"),   # "AMG Line" / "AMG Sport" are trims
-    ],
-    "ford": [
-        (r"\bst(?:-?[123])?\b" + _NOT_LINE, "ST"),
-        (r"\brs\b" + _NOT_LINE, "RS"),
-        (r"\bxr[234]i?\b", None),
-    ],
-    "volkswagen": [
-        (r"\bgti\b", "GTI"),
-        (r"\b(golf|polo|scirocco|tiguan|t-roc|arteon|passat|touareg)\s+r\b" + _NOT_LINE, "R"),
-        (r"\br3[26]\b", None),
-    ],
-    "honda": [(r"\btype[- ]?r\b", "Type R")],
-    "vauxhall": [(r"\bvxr\b" + _NOT_LINE, "VXR"), (r"\bopc\b", "OPC")],
-    "seat": [(r"\bcupra\b(?!\s?(born|formentor|ateca|leon e-hybrid))", "Cupra")],
-    "renault": [
-        (r"\b(rs|r\.s\.?)(?=\s|$|\d)" + _NOT_LINE, "RS"),
-        (r"\brenault\s?sport\b|\brenaultsport\b", "RS"),
-        (r"\btrophy\b", "Trophy"),
-    ],
-    "peugeot": [(r"\bgti\b", "GTi"), (r"\brcz\s?r\b", "RCZ R")],
-    "mini": [
-        (r"\bjcw\b|\bjohn\s+cooper\s+works\b", "JCW"),
-        (r"\bcooper\s?s\b(?![- ]?(e|d)\b)", "Cooper S"),
-    ],
-    "hyundai": [(r"\bi[23]0\s?n\b" + _NOT_LINE, None)],
-    "toyota": [(r"\bgr\s?yaris\b|\bgr86\b|\bgr\s?supra\b", None)],
-    "skoda": [(r"\bv\s?rs\b", "vRS")],
-    "nissan": [(r"\bnismo\b", "Nismo"), (r"\bgt-?r\b", "GT-R")],
-    "subaru": [(r"\bwrx\b|\bsti\b", None)],
-    "mitsubishi": [(r"\bevo(lution)?\b", "Evo")],
-}
-_PERFORMANCE_RE = {
-    make: [(re.compile(p, re.IGNORECASE), label) for p, label in pats] for make, pats in _PERFORMANCE.items()
-}
-
 # Engine size in a title: "1.6 TDI", "2.0L", "1.0 EcoBoost", "1998cc", "1,995 cc".
 # "Mk3.5" / "Mk 7.5" are generations, not litres.
 _LITRES_RE = re.compile(r"(?<![\d.£$])(?<!mk)(?<!mk )([0-7]\.\d)\s?(?:l\b|litre|liter|ltr)?(?![\d.])",
