@@ -1375,12 +1375,10 @@ PROTON_MODELS = (
 _US = {n: T(n, tier=t) for n, t in (("SE", 1), ("SXT", 2), ("Crew", 3), ("Touring", 2), ("Limited", 3),
                                      ("Classic", 1), ("Sport", 2), ("Luxury", 2), ("Elegance", 3),
                                      ("Sport Luxury", 3), ("Premium", 3), ("Platinum", 3), ("CRD", 2), ("LX", 1),
-                                     ("Executive", 3), ("Stow 'n Go", 2), ("Signature", 3))}
+                                     ("Executive", 3), ("Signature", 3))}
 _US["R/T"] = T("R/T", "r/t", "rt", tier=4, perf="warm")
 _US["S"] = T("S", "s", tier=1)
 _US["Stow 'n Go"] = T("Stow 'n Go", "stow n go", "stow 'n go", "stow and go", tier=2, slug="stow-n-go")
-_US["Elegance"] = T("Elegance", tier=3)
-_US["Sport Luxury"] = T("Sport Luxury", "sport luxury", tier=3)
 
 
 def _us(*names: str) -> tuple[Trim, ...]:
