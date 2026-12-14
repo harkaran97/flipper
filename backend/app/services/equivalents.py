@@ -152,6 +152,22 @@ def _catalogue_names() -> tuple[dict, dict]:
     return gens, trims
 
 
+def catalogue_names(ident: VehicleIdentity | None) -> tuple[str | None, str | None]:
+    """
+    (make, model) catalogue display names of an identity: ("Renault", "Clio"). Used for
+    marketplace searches, where the AI-filled Vehicle.model ("CLIO TECHNO 1.6 HYBRID")
+    is not a value eBay's Model aspect knows. None for parts the decoder didn't find.
+    """
+    if ident is None or not ident.make:
+        return None, None
+    for make in all_makes():
+        if make.slug != ident.make:
+            continue
+        model_name = next((m.name for m in make.models if m.slug == ident.model), None)
+        return make.name, model_name
+    return None, None
+
+
 def display_names(ident: VehicleIdentity | None) -> tuple[str | None, str | None]:
     """
     (generation, trim) display names of an identity: ("Mk6", "GT"). An ambiguous

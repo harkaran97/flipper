@@ -22,6 +22,16 @@ EBAY_MOTORS_CATEGORY = "9801"
 _YEAR_RE = re.compile(r"\b(19[89]\d|20\d{2})\b")
 
 
+def _mostly_this_model(items: list[dict], model: str, share: float = 0.3) -> bool:
+    """True when at least `share` of the result titles name the model's first word."""
+    word = (model or "").lower().split()[0] if model and model.split() else ""
+    if not word:
+        return True
+    titles = [(i.get("title") or "").lower() for i in items]
+    hits = sum(1 for t in titles if word in t)
+    return hits >= share * len(titles)
+
+
 class EbaySoldAdapter(BaseSoldAdapter):
     """Fetches comparable cars currently for sale from the eBay Browse API."""
 
@@ -70,6 +80,13 @@ class EbaySoldAdapter(BaseSoldAdapter):
                         clean_make, clean_model, keywords, len(items))
         except Exception as exc:
             logger.warning("eBay structured comparables search failed (%s) — falling back to text", exc)
+
+        if items and not _mostly_this_model(items, clean_model):
+            # eBay drops an aspect_filter value it doesn't know and returns the whole
+            # category: 200 unrelated cars. Fall back to the text search.
+            logger.warning("eBay structured search for %s %s returned other models — using text search",
+                           clean_make, clean_model)
+            items = []
 
         if not items:
             query = f"{clean_make} {keywords or clean_model}"

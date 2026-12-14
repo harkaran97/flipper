@@ -41,7 +41,7 @@ Rules (TASK_041, TASK_042 W1, vehicle identity):
 """
 import logging
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -73,6 +73,7 @@ from app.services.comparables import (
 )
 from app.services.equivalents import (
     Spec,
+    catalogue_names,
     display_names,
     equivalent_key,
     make_aliases,
@@ -91,6 +92,14 @@ logger = logging.getLogger(__name__)
 SUPPRESS_TRIM_IN_QUERY = {"unknown", "none", "", "base", "standard", "n/a", "na"}
 
 LINKUP_CACHE_PREFIX = "comps:v2:"
+
+
+def _utc_naive(dt: datetime) -> datetime:
+    """A DB timestamp as naive UTC: production has some TIMESTAMPTZ columns (aware) and
+    some TIMESTAMP ones (naive); comparing the two raised in every LinkUp cache hit."""
+    if dt is not None and dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
 
 
 def get_sold_adapter():
@@ -206,7 +215,7 @@ async def _linkup_comparables(
     except Exception:
         logger.error("[LINKUP] cache lookup failed for key=%s", key, exc_info=True)
 
-    if cached is not None and cached.created_at + timedelta(days=cached.ttl_days) > datetime.utcnow():
+    if cached is not None and _utc_naive(cached.created_at) + timedelta(days=cached.ttl_days) > datetime.utcnow():
         stored = (cached.raw_response_json or {}).get("comparables", [])
         logger.info("[LINKUP] cache HIT key=%s comparables=%d (no call)", key, len(stored))
         comps = [Comparable.from_dict(c) for c in stored]
@@ -372,7 +381,7 @@ async def _fresh_index_row(session: AsyncSession, key: str) -> ValuationIndex | 
         return None
     if row is None or (row.comp_count or 0) < MIN_MATCHED:
         return None
-    if row.refreshed_at + timedelta(days=settings.valuation_index_days) <= datetime.utcnow():
+    if _utc_naive(row.refreshed_at) + timedelta(days=settings.valuation_index_days) <= datetime.utcnow():
         return None
     return row
 
@@ -392,7 +401,12 @@ async def _rebuild_index(
     equivalent searches again.
     Returns (snapshot, ignored incl. this car, widening step, refreshed_at).
     """
-    make, model, year = vehicle.make, vehicle.model, vehicle.year
+    year = vehicle.year
+    # Search by the decoded catalogue names: the AI-filled Vehicle.model is often free text
+    # ("CLIO TECHNO 1.6 HYBRID AUTOMATIC") that eBay's Model aspect silently ignores,
+    # which returned 200 unrelated cars.
+    cat_make, cat_model = catalogue_names(spec_identity(subject))
+    make, model = cat_make or vehicle.make, cat_model or vehicle.model
     ebay_failed = False
     keywords = search_keywords(subject, model)
     try:

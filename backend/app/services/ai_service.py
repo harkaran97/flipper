@@ -174,6 +174,14 @@ Rules:
 """
 
 # Stub response for development/testing when no Anthropic API key is set
+class AIUnavailableError(Exception):
+    """
+    A live AI call failed (no credit, network, bad response). Never answer with
+    STUB_AI_RESPONSE when a key is configured: its made-up timing-chain fault was
+    stored as a real finding on every listing while the account was out of credit.
+    """
+
+
 STUB_AI_RESPONSE = {
     "write_off_category": "clean",
     "mechanical_faults": [
@@ -358,10 +366,10 @@ async def detect_problems_ai(
             response_text[:500] if "response_text" in dir() else "<no response>",
             exc_info=True,
         )
-        return STUB_AI_RESPONSE
+        raise AIUnavailableError("unparseable AI response")
     except Exception as e:
         if hasattr(e, 'response') and getattr(e.response, 'status_code', None) == 400:
             logger.error('Anthropic 400 response body: %s', e.response.text, exc_info=True)
         else:
-            logger.error("[AI_SERVICE] Anthropic API call failed, returning stub response", exc_info=True)
-        return STUB_AI_RESPONSE
+            logger.error("[AI_SERVICE] Anthropic API call failed", exc_info=True)
+        raise AIUnavailableError(str(e)) from e
