@@ -8,6 +8,8 @@ Use after deploying rule changes (fault taxonomy, repair pricing, valuation,
 scoring): listings scored before the change keep their old numbers until
 re-priced. For each listing:
 
+0. The write-off status is re-read from the listing text under the current rules
+   and the stored exterior_condition row corrected (the scorer reads it).
 1. Stored detected_faults are renamed onto the canonical taxonomy
    (fault_taxonomy.canonicalise_faults, from the evidence/explanation already
    stored): duplicates merge (highest confidence kept), non_start_unknown is
@@ -38,7 +40,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from sqlalchemy import delete, exists, select, update
+from sqlalchemy import delete, exists, or_, select, update
 
 from app.api.deps import get_bus
 from app.api.trigger_poll import _COOLDOWN_SECONDS, _seconds_since_last_trigger
@@ -52,7 +54,7 @@ from app.models.listing import Listing
 from app.models.market_value import MarketValue
 from app.models.opportunity import Opportunity
 from app.services.fault_taxonomy import canonicalise_faults
-from app.services.problem_detector import DETECTED_AI, detect_problems
+from app.services.problem_detector import DETECTED_AI, detect_problems, detect_writeoff_from_text
 
 logger = logging.getLogger(__name__)
 
@@ -146,12 +148,20 @@ async def reprice_listing(
         old_mv_id = (await session.execute(
             select(MarketValue.id).where(MarketValue.listing_id == listing_id)
         )).scalar_one_or_none()
-        write_off = (await session.execute(
-            select(ExteriorCondition.write_off_category).where(ExteriorCondition.listing_id == listing_id)
-        )).scalar_one_or_none()
+        exterior = (await session.execute(
+            select(ExteriorCondition).where(ExteriorCondition.listing_id == listing_id)
+        )).scalars().first()
+        write_off = exterior.write_off_category if exterior is not None else None
 
         if not redetect:
             changed = await _canonicalise_stored_faults(session, listing)
+            # Write-off status is re-read from the text under the current rules: the stored one
+            # may come from the old substring check ("not cat N" → cat_n, "misfire" → fire)
+            fresh = detect_writeoff_from_text(listing.title, listing.description or "").value
+            if exterior is not None and fresh != write_off:
+                logger.info("[REPRICE] listing=%s write-off %s → %s", listing_id, write_off, fresh)
+                exterior.write_off_category = fresh
+            write_off = fresh
             # The scorer records a fresh reason; a stale one would miscount coverage
             if listing.skip_reason and listing.skip_reason.startswith(_EXCLUDED_PREFIX):
                 listing.skip_reason = None
@@ -261,11 +271,16 @@ async def reprice_listings(bus: EventBus, listing_ids: list[uuid.UUID], redetect
 
 
 async def select_listing_ids(session, all_listings: bool = False) -> list[uuid.UUID]:
-    """Listings with a non-exclude opportunity (the feed), or every processed listing with faults."""
+    """Listings with a non-exclude opportunity (the feed), or every listing that went through
+    fault detection (it has faults or an exterior condition row — a fault-free car wrongly
+    excluded as a write-off has only the latter)."""
     if all_listings:
         stmt = select(Listing.id).where(
             Listing.processed == True,  # noqa: E712
-            exists().where(DetectedFault.listing_id == Listing.id),
+            or_(
+                exists().where(DetectedFault.listing_id == Listing.id),
+                exists().where(ExteriorCondition.listing_id == Listing.id),
+            ),
         )
     else:
         stmt = select(Opportunity.listing_id).where(
@@ -301,7 +316,7 @@ async def _run_reprice(bus: EventBus, listing_ids: list[uuid.UUID], redetect: bo
 @router.post("/reprice-feed", status_code=202)
 async def reprice_feed(
     background_tasks: BackgroundTasks,
-    all: bool = Query(default=False, description="Every processed listing with detected faults"),
+    all: bool = Query(default=False, description="Every listing that went through fault detection"),
     bus: EventBus = Depends(get_bus),
 ) -> dict:
     """

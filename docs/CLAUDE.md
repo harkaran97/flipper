@@ -84,6 +84,8 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - `unknown_writeoff` is treated as excluded — never surface if we can't confirm clean
 - All write-off categories (`cat_a` through `cat_n`, fire, flood, salvage) are hard-excluded at scoring
 - Clean title vehicles only surface in the app
+- Text write-off check (`keyword_detector.detect_writeoff`): word-bounded patterns, never substrings ("cat a" matched "cat and", "fire" matched "misfire" — 262 of 424 listings wrongly excluded, Dec 2026). Negation counts only when it sits right before the category with filler words between ("not cat N or S", "never been an insurance write off"); "No MOT, Cat S" and "no keys cat n" stay flagged — a missed write-off is worse than a false one
+- `POST /reprice-feed` re-reads the write-off status from the text and corrects `exterior_conditions.write_off_category` (the scorer reads it); `?all=true` covers every listing with faults or an exterior condition row
 
 ## Valuation rules (TASK_041)
 - Market value with no matched sold evidence = median ASKING price of clean comparables (eBay + LinkUp) × `ASK_TO_SALE_FACTOR` (0.90); see "Vehicle identity valuation" for sold / mixed bases
