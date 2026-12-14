@@ -25,7 +25,7 @@ from app.models.fault import DetectedFault
 from app.models.listing import Listing
 from app.models.listing_fault_outcome import ListingFaultOutcome
 from app.models.vehicle import Vehicle
-from app.services.ai_service import detect_problems_ai
+from app.services.ai_service import AIUnavailableError, detect_problems_ai
 from app.services.fault_taxonomy import OTHER_PREFIX, canonicalise_faults
 
 logger = logging.getLogger(__name__)
@@ -214,22 +214,30 @@ async def detect_problems(
         "[DETECTOR] Step 4: Calling AI — make=%s model=%s year=%d known_faults=%d",
         make, model, year, len(known_problems),
     )
-    ai_result = await detect_problems_ai(
-        make=make,
-        model=model,
-        year=year,
-        fuel_type=fuel_type,
-        engine_code=engine_code,
-        title=listing.title,
-        description=listing.description or "",
-        known_fault_count=len(known_problems),
-        has_unknown_faults=False,  # Will be determined after first pass
-        transmission=transmission,
-        mileage=mileage,
-        body_type=body_type,
-        price_pence=listing.price_pence,
-        missing_fields=missing_fields,
-    )
+    try:
+        ai_result = await detect_problems_ai(
+            make=make,
+            model=model,
+            year=year,
+            fuel_type=fuel_type,
+            engine_code=engine_code,
+            title=listing.title,
+            description=listing.description or "",
+            known_fault_count=len(known_problems),
+            has_unknown_faults=False,  # Will be determined after first pass
+            transmission=transmission,
+            mileage=mileage,
+            body_type=body_type,
+            price_pence=listing.price_pence,
+            missing_fields=missing_fields,
+        )
+    except AIUnavailableError as e:
+        # Leave the listing unprocessed (POST /rescore-all retries it) rather than store
+        # faults nobody detected.
+        logger.error("[DETECTOR] Step 4 FAILED: AI unavailable for listing %s (%s) — left unprocessed",
+                     listing_id, e)
+        await session.rollback()
+        return
     logger.info(
         "[DETECTOR] Step 4 OK: AI returned %d mechanical_fault(s), write_off=%s, "
         "driveable=%s, overall_confidence=%s",
