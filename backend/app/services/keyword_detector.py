@@ -298,6 +298,77 @@ _RUST_NOT = re.compile(r"^(?:\s|-)*(?:free|proof(?:ed|ing)?|protect(?:ed|ion)|tr
 _DSG_HINT = re.compile(r"\b(?:dsg|s ?tronic|powershift|dual clutch|dct)\b")
 
 
+# ---------- write-off status from listing text ----------
+# Was substring matching ("cat a" in "cat and", "fire" in "misfire", "write off" in
+# "not a write off"): 262 of 424 listings were excluded as write-offs on 14 Dec 2026.
+# Now: word-bounded patterns, negation within the clause ("not cat N or S", "never
+# been a write off", "HPI clear, no cat"), priority most severe first.
+_CAT_LETTER_NOT_WORD = r"(?!\s+(?:few|month|week|year|while|bit|couple|long|new|good|great|lot|little|day)\b)"
+_WRITEOFF_PATTERNS: list[tuple[str, re.Pattern]] = [
+    ("cat_a", re.compile(rf"\b(?:cat(?:egory)?)\s*[-:/]?\s*a\b{_CAT_LETTER_NOT_WORD}")),
+    ("cat_b", re.compile(rf"\b(?:cat(?:egory)?)\s*[-:/]?\s*b\b{_CAT_LETTER_NOT_WORD}")),
+    ("cat_s", re.compile(
+        r"\b(?:cat(?:egory)?)\s*[-:/]?\s*[sc]\b(?!\s*(?:class|line|tronic)\b)"
+        r"|\bstructural(?:ly)? damage(?:d)?\b|\bchassis damage(?:d)?\b|\bbent chassis\b")),
+    ("flood", re.compile(
+        r"\bflood(?:ed)?(?! ?lights?\b)(?: damage(?:d)?)?\b|\bwater damage(?:d)?\b|\bsubmerged\b|\btide ?mark\b"
+        r"|\bbeen in (?:a |the )?flood\b")),
+    ("fire", re.compile(
+        r"\bfire damage(?:d)?\b|\bburnt out\b|\bburned out\b|\bengine fire\b|\bcaught (?:on )?fire\b"
+        r"|\bbeen (?:in|on) (?:a )?fire\b|\bfire in the engine bay\b")),
+    ("cat_n", re.compile(
+        r"\b(?:cat(?:egory)?)\s*[-:/]?\s*[nd]\b(?!\s*(?:class|line)\b)"
+        r"|\b(?:insurance )?write ?-?off\b|\bwritten ?-?off\b|\bsalvage(?:d)?\b(?! ?(?:yard|parts)\b)"
+        r"|\binsurance loss\b|\btotal loss\b")),
+]
+_WRITEOFF_NEGATION = re.compile(
+    r"\b(?:no|not|never|non|without|isn ?t|wasn ?t|hasn ?t|has never|have never|zero|none|nor|hpi clear|"
+    r"no record of|not recorded|never recorded|clear of|free of)\b"
+)
+
+
+_WRITEOFF_FILLER = {
+    "a", "an", "the", "been", "be", "ever", "is", "it", "its", "s", "this", "car", "has", "have", "was",
+    "recorded", "registered", "marked", "declared", "listed", "shown", "showing", "as", "on", "hpi",
+    "insurance", "any", "previously", "being", "ever", "or", "and", "/", "-", "&", "of", "record", "history",
+}
+
+
+def _writeoff_negated(clause: str, start: int) -> bool:
+    """'not cat a, b, s or n' is negated (the list follows the match); 'but' / 'however' end it."""
+    # Only words since the last comma: "No MOT, Cat S" is a Cat S. A missed write-off
+    # surfaces a car we must never show, so a negation has to sit right before the match.
+    before = clause[:start].rsplit(",", 1)[-1]
+    breaks = list(_NEGATION_BREAK.finditer(before))
+    if breaks:
+        before = before[breaks[-1].end():]
+    negations = list(_WRITEOFF_NEGATION.finditer(before))
+    if not negations:
+        return False
+    # Every word between the negation and the match must be filler: "never been an
+    # insurance write off" is negated, "no keys cat n" is not.
+    gap = before[negations[-1].end():].split()
+    return len(gap) <= 6 and all(word in _WRITEOFF_FILLER for word in gap)
+
+
+def detect_writeoff(title: str, description: str) -> str:
+    """
+    Write-off status stated in the listing text: cat_a, cat_b, cat_s, flood, fire,
+    cat_n or clean (priority in that order). Old Cat C → cat_s, Cat D → cat_n.
+    """
+    found: set[str] = set()
+    for clause in _clauses(_norm(f"{title}\n{description or ''}")):
+        for category, pattern in _WRITEOFF_PATTERNS:
+            for m in pattern.finditer(clause):
+                if not _writeoff_negated(clause, m.start()):
+                    found.add(category)
+                    break
+    for category, _ in _WRITEOFF_PATTERNS:
+        if category in found:
+            return category
+    return "clean"
+
+
 def _fault(fault_type: str, evidence: str, confidence: float, severity: str | None = None) -> dict:
     return {
         "fault_type": fault_type,

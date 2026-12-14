@@ -30,50 +30,18 @@ from app.models.listing_fault_outcome import ListingFaultOutcome
 from app.models.vehicle import Vehicle
 from app.services.ai_service import AIUnavailableError, detect_problems_ai
 from app.services.fault_taxonomy import OTHER_PREFIX, canonicalise_faults
-from app.services.keyword_detector import detect_problems_keywords
+from app.services.keyword_detector import detect_problems_keywords, detect_writeoff
 
 logger = logging.getLogger(__name__)
 
-WRITEOFF_KEYWORDS = {
-    WriteOffCategory.CAT_A: ["cat a", "category a", "cat-a"],
-    WriteOffCategory.CAT_B: ["cat b", "category b", "cat-b"],
-    WriteOffCategory.CAT_S: ["cat s", "cat c", "category s", "category c",
-                              "structural damage", "chassis damage"],
-    WriteOffCategory.CAT_N: ["cat n", "cat d", "category n", "category d",
-                              "non-structural", "insurance write-off",
-                              "write off", "written off", "salvage"],
-    WriteOffCategory.FLOOD: ["flood damage", "flood damaged", "water ingress",
-                              "submerged", "tidemark", "flood"],
-    WriteOffCategory.FIRE: ["fire damage", "fire damaged", "burnt out",
-                             "fire", "burned"],
-}
-
-
 def detect_writeoff_from_text(title: str, description: str) -> WriteOffCategory:
     """
-    Fast keyword-based write-off detection before AI runs.
-    Returns WriteOffCategory.CLEAN if no write-off keywords found.
-    Cat A and Cat B set opportunity_class to EXCLUDE immediately.
-
+    Write-off status from the listing text, before the AI runs
+    (keyword_detector.detect_writeoff: word-bounded, negation-aware).
+    Returns WriteOffCategory.CLEAN if no write-off is stated.
     Priority order: CAT_A > CAT_B > CAT_S > FLOOD > FIRE > CAT_N
-    More specific categories checked first to avoid false matches.
     """
-    text = f"{title} {description}".lower()
-
-    # Check in priority order — most severe / specific first
-    for category in [
-        WriteOffCategory.CAT_A,
-        WriteOffCategory.CAT_B,
-        WriteOffCategory.CAT_S,
-        WriteOffCategory.FLOOD,
-        WriteOffCategory.FIRE,
-        WriteOffCategory.CAT_N,
-    ]:
-        for keyword in WRITEOFF_KEYWORDS[category]:
-            if keyword in text:
-                return category
-
-    return WriteOffCategory.CLEAN
+    return WriteOffCategory(detect_writeoff(title, description))
 
 
 async def get_known_problems_for_car(
