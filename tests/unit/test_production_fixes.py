@@ -42,10 +42,10 @@ def test_live_ai_failure_raises_instead_of_stub(monkeypatch):
         def __init__(self, *a, **k):
             self.messages = self
 
-        def create(self, **k):
+        async def create(self, **k):
             raise RuntimeError("credit balance is too low")
 
-    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(Anthropic=_Boom))
+    monkeypatch.setitem(sys.modules, "anthropic", types.SimpleNamespace(AsyncAnthropic=_Boom))
     with pytest.raises(AIUnavailableError):
         _call_ai()
 

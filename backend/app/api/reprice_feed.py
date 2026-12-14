@@ -22,6 +22,11 @@ re-priced. For each listing:
 4. If scoring or valuation did not produce a fresh row, the old score is not
    one we stand behind: the opportunity is excluded (`reprice_incomplete`).
 
+POST /api/v1/redetect-keyword does the same for listings whose faults were read
+by keyword_detector while the AI was unavailable, with one difference: step 1-2
+become a fresh AI detection (problem_detector, replacing the keyword faults).
+A listing whose AI call fails again is left exactly as it was.
+
 Valuation re-uses valuation_index rows fresher than 30 days (no API calls);
 parts prices come from the 24h cache where present. Shares the 5-minute
 cooldown with /trigger-poll and /rescore-all.
@@ -47,6 +52,7 @@ from app.models.listing import Listing
 from app.models.market_value import MarketValue
 from app.models.opportunity import Opportunity
 from app.services.fault_taxonomy import canonicalise_faults
+from app.services.problem_detector import DETECTED_AI, detect_problems
 
 logger = logging.getLogger(__name__)
 
@@ -112,10 +118,14 @@ async def _canonicalise_stored_faults(session, listing: Listing) -> int:
     return len(renames) + len(delete_ids)
 
 
-async def reprice_listing(bus: EventBus, listing_id: uuid.UUID) -> tuple[str | None, str | None, str]:
+async def reprice_listing(
+    bus: EventBus, listing_id: uuid.UUID, redetect: bool = False,
+) -> tuple[str | None, str | None, str]:
     """
     Re-prices one listing (see module docstring). Returns
     (old_class, new_class, reason). Raises on unexpected errors — the caller logs.
+    redetect: run AI fault detection again (replacing stored faults) instead of
+    renaming the stored ones; if the AI is unavailable nothing changes.
     """
     from app.core.database import AsyncSessionLocal
 
@@ -140,26 +150,37 @@ async def reprice_listing(bus: EventBus, listing_id: uuid.UUID) -> tuple[str | N
             select(ExteriorCondition.write_off_category).where(ExteriorCondition.listing_id == listing_id)
         )).scalar_one_or_none()
 
-        changed = await _canonicalise_stored_faults(session, listing)
-        # The scorer records a fresh reason; a stale one would miscount coverage
-        if listing.skip_reason and listing.skip_reason.startswith(_EXCLUDED_PREFIX):
-            listing.skip_reason = None
-        fault_ids = (await session.execute(
-            select(DetectedFault.id).where(DetectedFault.listing_id == listing_id)
-        )).scalars().all()
-        await session.commit()
+        if not redetect:
+            changed = await _canonicalise_stored_faults(session, listing)
+            # The scorer records a fresh reason; a stale one would miscount coverage
+            if listing.skip_reason and listing.skip_reason.startswith(_EXCLUDED_PREFIX):
+                listing.skip_reason = None
+            fault_ids = (await session.execute(
+                select(DetectedFault.id).where(DetectedFault.listing_id == listing_id)
+            )).scalars().all()
+            await session.commit()
 
-    # Commit first (above), then emit: estimation → valuation → scoring run inline
-    await bus.emit(Event(
-        type=EventType.PROBLEMS_DETECTED,
-        payload={
-            "listing_id": str(listing_id),
-            "fault_count": len(fault_ids),
-            "fault_ids": [str(i) for i in fault_ids],
-            "write_off_category": write_off or "clean",
-            "reprice": True,
-        },
-    ))
+    if redetect:
+        changed = 0
+        # detect_problems commits, then emits PROBLEMS_DETECTED: estimation → valuation → scoring inline
+        async with AsyncSessionLocal() as session:
+            outcome = await detect_problems(
+                session, listing_id, bus, allow_keyword_fallback=False, replace_existing=True,
+            )
+        if outcome != DETECTED_AI:
+            return (old or {}).get("class"), (old or {}).get("class"), f"not_redetected:{outcome}"
+    else:
+        # Commit first (above), then emit: estimation → valuation → scoring run inline
+        await bus.emit(Event(
+            type=EventType.PROBLEMS_DETECTED,
+            payload={
+                "listing_id": str(listing_id),
+                "fault_count": len(fault_ids),
+                "fault_ids": [str(i) for i in fault_ids],
+                "write_off_category": write_off or "clean",
+                "reprice": True,
+            },
+        ))
 
     async with AsyncSessionLocal() as session:
         listing = (await session.execute(select(Listing).where(Listing.id == listing_id))).scalar_one()
@@ -203,14 +224,28 @@ async def reprice_listing(bus: EventBus, listing_id: uuid.UUID) -> tuple[str | N
     return (old or {}).get("class"), new_class, reason
 
 
-async def reprice_listings(bus: EventBus, listing_ids: list[uuid.UUID]) -> dict:
+_MAX_AI_MISSES_IN_A_ROW = 3  # re-detection: the AI is down, not one listing's problem
+
+
+async def reprice_listings(bus: EventBus, listing_ids: list[uuid.UUID], redetect: bool = False) -> dict:
     """Re-prices each listing in turn; one failure never stops the rest."""
-    summary = {"total": len(listing_ids), "repriced": 0, "failed": 0, "changed_class": 0, "now_excluded": 0}
+    summary = {"total": len(listing_ids), "repriced": 0, "failed": 0, "changed_class": 0, "now_excluded": 0,
+               "not_redetected": 0}
+    ai_misses_in_a_row = 0
     for listing_id in listing_ids:
         try:
-            old_class, new_class, reason = await reprice_listing(bus, listing_id)
+            old_class, new_class, reason = await reprice_listing(bus, listing_id, redetect=redetect)
             logger.info("[REPRICE] listing=%s old_class=%s new_class=%s reason=%s",
                         listing_id, old_class, new_class, reason)
+            if reason.startswith("not_redetected"):
+                summary["not_redetected"] += 1
+                ai_misses_in_a_row += 1
+                if ai_misses_in_a_row >= _MAX_AI_MISSES_IN_A_ROW:
+                    logger.error("[REPRICE] AI unavailable for %d listings in a row — stopping re-detection",
+                                 ai_misses_in_a_row)
+                    break
+                continue
+            ai_misses_in_a_row = 0
             summary["repriced"] += 1
             if old_class != new_class:
                 summary["changed_class"] += 1
@@ -219,9 +254,9 @@ async def reprice_listings(bus: EventBus, listing_ids: list[uuid.UUID]) -> dict:
         except Exception as e:
             summary["failed"] += 1
             logger.error("[REPRICE] listing=%s failed: %s", listing_id, e, exc_info=True)
-    logger.info("[REPRICE] done total=%d repriced=%d failed=%d changed_class=%d now_excluded=%d",
+    logger.info("[REPRICE] done total=%d repriced=%d failed=%d changed_class=%d now_excluded=%d not_redetected=%d",
                 summary["total"], summary["repriced"], summary["failed"],
-                summary["changed_class"], summary["now_excluded"])
+                summary["changed_class"], summary["now_excluded"], summary["not_redetected"])
     return summary
 
 
@@ -253,10 +288,10 @@ def _utc_naive(dt: datetime | None) -> datetime | None:
 _running = False  # one reprice at a time: overlapping runs could restore the wrong saved flag
 
 
-async def _run_reprice(bus: EventBus, listing_ids: list[uuid.UUID]) -> None:
+async def _run_reprice(bus: EventBus, listing_ids: list[uuid.UUID], redetect: bool = False) -> None:
     global _running
     try:
-        await reprice_listings(bus, listing_ids)
+        await reprice_listings(bus, listing_ids, redetect=redetect)
     except Exception as e:
         logger.error("[REPRICE] run failed: %s", e, exc_info=True)
     finally:
@@ -298,6 +333,35 @@ async def reprice_feed(
     logger.info("[REPRICE] Queuing %d listings (all=%s)", len(listing_ids), all)
     _running = True
     background_tasks.add_task(_run_reprice, bus, listing_ids)
+    return {"listings_queued": len(listing_ids)}
+
+
+@router.post("/redetect-keyword", status_code=202)
+async def redetect_keyword(
+    background_tasks: BackgroundTasks,
+    bus: EventBus = Depends(get_bus),
+) -> dict:
+    """
+    Redo, with the AI, every listing whose faults were read by keyword_detector
+    (listings.fault_detection = 'keyword'), then re-estimate, re-value and re-score it.
+    Card id, created_at, saved, marked_as_build and alerted are kept. One AI call per
+    listing; stops after 3 AI failures in a row. Returns {"listings_queued": N}.
+    """
+    global _running
+    if _running:
+        return JSONResponse(
+            status_code=429,
+            content={"status": "running", "message": "A reprice is already running"},
+        )
+    from app.core.database import AsyncSessionLocal
+    async with AsyncSessionLocal() as session:
+        listing_ids = list((await session.execute(
+            select(Listing.id).where(Listing.fault_detection == "keyword")
+        )).scalars().all())
+
+    logger.info("[REPRICE] Queuing %d keyword-detected listings for AI re-detection", len(listing_ids))
+    _running = True
+    background_tasks.add_task(_run_reprice, bus, listing_ids, True)
     return {"listings_queued": len(listing_ids)}
 
 
