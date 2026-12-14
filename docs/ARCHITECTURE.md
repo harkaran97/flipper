@@ -200,10 +200,14 @@ NEW_LISTING_FOUND
 2. **Fault cache** — results keyed by `(make, model, year_band, fault_type)`.
    Cache hit = no LLM call. Cache stored in DB (`fault_cache` table).
 
-3. **Model:** `claude-haiku-3` for classification tasks, `claude-sonnet` only for
-   complex multi-fault analysis.
+3. **Model:** `claude-haiku-5-5` (adaptive thinking, effort `medium`); Sonnet only
+   with explicit approval.
 
-4. **Max tokens:** 512 for fault detection, 256 for repair estimates.
+4. **Max tokens:** 16000 for fault detection (thinking counts toward it).
+
+5. **No AI available** (no credit, outage, refusal): `AIUnavailableError`;
+   `problem_detector` falls back to `services/keyword_detector` and marks the listing
+   `fault_detection="keyword"`. `POST /api/v1/redetect-keyword` redoes them with the AI.
 
 ### Primary prompt (problem detection):
 ```
@@ -410,6 +414,7 @@ Take: median of bottom 5 results
 | 41 | Mobile web app served by the backend at `/app/` (replaces the iOS app; add to home screen) | ✅ |
 | 42 | Honest valuations (clean asking-price comparables from eBay + LinkUp, shown in the app) and a targeted spares-or-repair search within 50 miles | ✅ |
 | 43 | Core engine (TASK_042). W1: spec equivalents (no 1M vs 120d) + monthly `valuation_index` (migration 017), widening steps, spec line in the app. W2: canonical fault taxonomy, 37 seeded faults, no invented costs, expected-cost non-runners. W3: eBay parts `compatibility_filter` fix + fallback. W4: known-fault search phrases, `[COVERAGE]` line, unpriced repairs hidden. `POST /api/v1/reprice-feed` re-prices the live feed under the new rules without AI | ✅ |
+| 45 | Haiku 5.5 for fault detection; deterministic keyword fault detection when the AI is unavailable (`listings.fault_detection`, migration 019) and `POST /api/v1/redetect-keyword` to redo those listings with the AI | ✅ |
 | 44 | Vehicle identity valuation: deterministic UK catalogue + title decoder (`services/vehicle_identity`); every subject/comparable re-decoded and matched exact → close → loose (no Golf R/GTI/GTD for a Golf GT), `v3` valuation_index keys, badge-aware eBay search, daily sold tracker (migration 018) with sold / mixed / asking price basis shown in the app | ✅ |
 
 ---

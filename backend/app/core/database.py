@@ -40,6 +40,7 @@ _COLUMNS_SAFETY_NET = [
     "ALTER TABLE comparable_listings ADD COLUMN IF NOT EXISTS variant VARCHAR(50)",
     "ALTER TABLE comparable_listings ADD COLUMN IF NOT EXISTS performance BOOLEAN",
     "ALTER TABLE comparable_listings ADD COLUMN IF NOT EXISTS details_fetched_at TIMESTAMP WITHOUT TIME ZONE",
+    "ALTER TABLE listings ADD COLUMN IF NOT EXISTS fault_detection VARCHAR(20)",
 ]
 
 

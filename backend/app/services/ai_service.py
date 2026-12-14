@@ -173,7 +173,13 @@ Rules:
   not how good an opportunity it is (that is determined later in TASK_006)
 """
 
-# Stub response for development/testing when no Anthropic API key is set
+# The one model the pipeline calls (CLAUDE.md: Haiku only, never Sonnet without approval).
+# Haiku 5.5 runs adaptive thinking by default; effort sets how much it thinks.
+AI_MODEL_ID = "claude-haiku-5-5"
+AI_EFFORT = "medium"
+AI_MAX_TOKENS = 16000
+
+
 class AIUnavailableError(Exception):
     """
     A live AI call failed (no credit, network, bad response). Never answer with
@@ -182,6 +188,7 @@ class AIUnavailableError(Exception):
     """
 
 
+# Stub response for development/testing when no Anthropic API key is set
 STUB_AI_RESPONSE = {
     "write_off_category": "clean",
     "mechanical_faults": [
@@ -310,7 +317,7 @@ async def detect_problems_ai(
         logger.info("[AI_SERVICE] Returning STUB_AI_RESPONSE (no API key configured)")
         return STUB_AI_RESPONSE
 
-    model_id = "claude-haiku-4-5"
+    model_id = AI_MODEL_ID
 
     prompt = build_problem_detection_prompt(
         make=make,
@@ -334,13 +341,19 @@ async def detect_problems_ai(
 
     try:
         import anthropic
-        client = anthropic.Anthropic(api_key=api_key)
-        message = client.messages.create(
+        client = anthropic.AsyncAnthropic(api_key=api_key)
+        message = await client.messages.create(
             model=model_id,
-            max_tokens=2048,
+            # Haiku 5.5 thinks by default and thinking counts toward max_tokens:
+            # 2048 (sized for Haiku 4.5's answer alone) could end mid-thought.
+            max_tokens=AI_MAX_TOKENS,
+            output_config={"effort": AI_EFFORT},
             messages=[{"role": "user", "content": prompt}],
         )
-        response_text = message.content[0].text
+        if message.stop_reason in ("refusal", "max_tokens"):
+            raise AIUnavailableError(f"AI stopped early: stop_reason={message.stop_reason}")
+        # A reply can begin with thinking blocks — the answer is the text block(s)
+        response_text = "".join(b.text for b in message.content if getattr(b, "type", None) == "text")
         logger.info(
             "[AI_SERVICE] Anthropic API call succeeded — response_len=%d input_tokens=%s output_tokens=%s",
             len(response_text),
@@ -367,6 +380,8 @@ async def detect_problems_ai(
             exc_info=True,
         )
         raise AIUnavailableError("unparseable AI response")
+    except AIUnavailableError:
+        raise
     except Exception as e:
         if hasattr(e, 'response') and getattr(e.response, 'status_code', None) == 400:
             logger.error('Anthropic 400 response body: %s', e.response.text, exc_info=True)

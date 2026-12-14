@@ -4,6 +4,9 @@ problem_detector.py
 Orchestrates problem detection for a listing.
 Checks cars_common_problems for known faults, calls ai_service (one Haiku call),
 then maps every AI fault onto the canonical taxonomy (services/fault_taxonomy.py).
+When the AI is unavailable (no credit, outage, refusal) the listing is read by
+keyword_detector instead: faults stored with source="keyword" and
+listings.fault_detection="keyword", so POST /redetect-keyword can redo them.
 A fault outside the taxonomy is stored as "other:<name>" and logged — it is
 never given an invented cost (TASK_042 W2).
 """
@@ -11,7 +14,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.events.bus import EventBus
@@ -27,6 +30,7 @@ from app.models.listing_fault_outcome import ListingFaultOutcome
 from app.models.vehicle import Vehicle
 from app.services.ai_service import AIUnavailableError, detect_problems_ai
 from app.services.fault_taxonomy import OTHER_PREFIX, canonicalise_faults
+from app.services.keyword_detector import detect_problems_keywords
 
 logger = logging.getLogger(__name__)
 
@@ -96,11 +100,21 @@ async def get_known_problems_for_car(
     return list(result.scalars().all())
 
 
+# detect_problems outcomes
+DETECTED_AI = "ai"
+DETECTED_KEYWORD = "keyword"
+AI_UNAVAILABLE = "ai_unavailable"
+SKIPPED = "skipped"
+
+
 async def detect_problems(
     session: AsyncSession,
     listing_id: uuid.UUID,
     bus: EventBus,
-) -> None:
+    *,
+    allow_keyword_fallback: bool = True,
+    replace_existing: bool = False,
+) -> str:
     """
     Full problem detection pipeline for one listing.
     1. Load listing + vehicle data
@@ -113,6 +127,14 @@ async def detect_problems(
 
     NOTE: No opportunity classification here. That happens in TASK_006
     once repair costs (TASK_004) and market value (TASK_005) are available.
+
+    allow_keyword_fallback: when the AI is unavailable, read the listing with
+      keyword_detector (default). False: leave everything as it was and return
+      AI_UNAVAILABLE (re-detection must not swap keyword results for keyword results).
+    replace_existing: delete this listing's stored faults, exterior condition and
+      fault outcomes before storing the new ones (re-detection of a processed listing).
+
+    Returns DETECTED_AI, DETECTED_KEYWORD, AI_UNAVAILABLE or SKIPPED.
     """
     logger.info("[DETECTOR] Step 1: Loading listing %s from DB", listing_id)
 
@@ -123,7 +145,7 @@ async def detect_problems(
     listing = result.scalar_one_or_none()
     if listing is None:
         logger.error("[DETECTOR] Step 1 FAILED: Listing %s not found in DB", listing_id)
-        return
+        return SKIPPED
 
     logger.info(
         "[DETECTOR] Step 1 OK: Listing fetched — title=%r, description_len=%d, processed=%s",
@@ -232,12 +254,20 @@ async def detect_problems(
             missing_fields=missing_fields,
         )
     except AIUnavailableError as e:
-        # Leave the listing unprocessed (POST /rescore-all retries it) rather than store
-        # faults nobody detected.
-        logger.error("[DETECTOR] Step 4 FAILED: AI unavailable for listing %s (%s) — left unprocessed",
-                     listing_id, e)
-        await session.rollback()
-        return
+        if not allow_keyword_fallback:
+            logger.error("[DETECTOR] Step 4 FAILED: AI unavailable for listing %s (%s) — left as it was",
+                         listing_id, e)
+            await session.rollback()
+            return AI_UNAVAILABLE
+        # Never the stub: its made-up fault was stored as real on every listing once.
+        # Keyword results are marked so they can be redone with the AI later.
+        logger.warning("[DETECTOR] Step 4: AI unavailable for listing %s (%s) — using keyword detection",
+                       listing_id, e)
+        ai_result = detect_problems_keywords(
+            listing.title, listing.description or "", missing_fields=missing_fields,
+            transmission=transmission,
+        )
+    method = ai_result.get("detection_method") or DETECTED_AI
     logger.info(
         "[DETECTOR] Step 4 OK: AI returned %d mechanical_fault(s), write_off=%s, "
         "driveable=%s, overall_confidence=%s",
@@ -255,9 +285,10 @@ async def detect_problems(
             listing_id, listing.title[:60],
         )
         listing.skip_reason = "not_whole_vehicle_ai"
+        listing.fault_detection = method
         listing.processed = True
         await session.commit()
-        return
+        return method
 
     # 4c. Persist vehicle fields the AI inferred (only fields that are missing)
     if vehicle is not None:
@@ -271,12 +302,20 @@ async def detect_problems(
             listing_id,
         )
         listing.skip_reason = "year_unknown"
+        listing.fault_detection = method
         listing.processed = True
         await session.commit()
-        return
+        return method
+
+    if replace_existing:
+        for model_cls in (DetectedFault, ExteriorCondition, ListingFaultOutcome):
+            await session.execute(delete(model_cls).where(model_cls.listing_id == listing_id))
+        if listing.skip_reason and listing.skip_reason.startswith("excluded:"):
+            listing.skip_reason = None  # the scorer records a fresh reason; a stale one miscounts coverage
+        logger.info("[DETECTOR] Step 5: Replaced earlier faults/condition for listing %s", listing_id)
 
     # 5. Process AI results — store detected faults
-    logger.info("[DETECTOR] Step 5: Saving detected faults to DB")
+    logger.info("[DETECTOR] Step 5: Saving detected faults to DB (method=%s)", method)
     detected_fault_ids = []
     canonical_faults = canonicalise_faults(ai_result.get("mechanical_faults", []))
     for i, fault in enumerate(canonical_faults):
@@ -285,7 +324,9 @@ async def detect_problems(
         confidence = fault.get("confidence", 0.5)
 
         # Determine source
-        if fault_type in known_fault_types:
+        if method == DETECTED_KEYWORD:
+            source = FaultSource.KEYWORD.value
+        elif fault_type in known_fault_types:
             source = FaultSource.PRE_SEEDED.value
         else:
             source = FaultSource.AI.value
@@ -328,8 +369,8 @@ async def detect_problems(
 
     # 5c. Store recent_work on listing
     recent_work = ai_result.get("recent_work", [])
-    if recent_work:
-        listing.recent_work_json = recent_work
+    if recent_work or replace_existing:
+        listing.recent_work_json = recent_work or None
         logger.info("[DETECTOR] Step 5c: Stored %d recent_work item(s) on listing", len(recent_work))
     # 5c. Record outcomes for Bayesian training dataset
     ai_overall_confidence = ai_result.get("overall_confidence")
@@ -388,6 +429,7 @@ async def detect_problems(
 
     # Mark listing as processed
     listing.processed = True
+    listing.fault_detection = method
     logger.info("[DETECTOR] Step 6 OK: ExteriorCondition added, marking listing.processed=True")
     await session.commit()
     logger.info("[DETECTOR] Step 6 OK: DB commit complete")
@@ -410,6 +452,7 @@ async def detect_problems(
         "[DETECTOR] Step 7 OK: PROBLEMS_DETECTED emitted — listing=%s faults=%d write_off=%s",
         listing_id, len(detected_fault_ids), write_off_category.value,
     )
+    return method
 
 
 _VEHICLE_STR_LIMITS = {"make": 100, "model": 100, "fuel_type": 50, "transmission": 50, "body_type": 100}

@@ -124,6 +124,12 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - `non_start_unknown` is priced as the expected cost of `NON_START_PRIORS` causes (each priced from its own parts list) plus diagnosis time; the fault explanation states the allowance
 - Every canonical fault needs labour days in `LABOUR_DAYS_DEFAULTS` and a parts list (unit-tested)
 
+## Fault detection without the AI
+- A failed live AI call raises `AIUnavailableError` — never answer with `STUB_AI_RESPONSE` when a key is set (Dec 2026: the stub's timing-chain fault was stored on every listing while credit was out)
+- `problem_detector` then reads the listing with `services/keyword_detector` (same dict shape as the AI): faults stored with `source="keyword"`, `listings.fault_detection="keyword"` (migration 019)
+- Keyword rules: a fault needs a component AND a fault state ("clutch slipping", "needs a clutch"); negation ("no rust", "never had HG issues") drops it unless "apart from / except / but" ends the negation; completed work ("cambelt done", "new clutch fitted") is `recent_work`; anything without a canonical cost is `other:` (unpriced). Precision over recall — every keyword fault has confidence ≥ 0.5 (the scorer reads < 0.5 as vague)
+- When credit is back: `POST /api/v1/redetect-keyword` re-runs the AI on keyword listings, replaces their faults and re-prices them keeping card id/saved/build/alerted; a listing whose AI call fails again is left as it was, and the run stops after 3 AI failures in a row
+
 ## Coverage rules (TASK_042 W4)
 - Binary: a car is shown only with a profit we stand behind. Unpriced repairs are excluded (`unpriced_repair`), and the app never shows confidence levels or "rough guide" caveats
 - The scorer writes `excluded:<reason>` to `listings.skip_reason`; every poll logs `[COVERAGE] local=… priced=… not_priced=… reasons={…}` — each reason is a pipeline gap to fix, not a UI state
@@ -133,7 +139,8 @@ You are the senior backend engineer on Flipper, a UK car-flipping opportunity de
 - Pounds → pence uses `round()`, never `int()` (int(19.99*100) == 1998)
 
 ## Cost controls (do not bypass)
-- Claude Haiku ONLY in the pipeline — never Sonnet without explicit approval
+- Claude Haiku ONLY in the pipeline — never Sonnet without explicit approval. Model: `claude-haiku-5-5` (`ai_service.AI_MODEL_ID`), effort `medium`, `max_tokens` 16000
+- Haiku 5.5 thinks by default: read the answer from the `text` block(s), never `content[0]` (a reply can open with a `thinking` block), and leave room for thinking in `max_tokens`. No `temperature` / `top_p` / `top_k` (400), no assistant prefill (400). `stop_reason` `refusal` or `max_tokens` → `AIUnavailableError`
 - LinkUp: comparables only, `depth="flash"` + `output_type="searchResults"` (cheapest, raw); cache-first per make/model/year/mileage band — 30 days, empty answers 7 days (`LINKUP_CACHE_DAYS`, `LINKUP_EMPTY_CACHE_DAYS`)
 - eBay Parts: 24hr cache in parts_price_cache table
 - Never add new AI calls without approval
