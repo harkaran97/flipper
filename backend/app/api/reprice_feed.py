@@ -32,6 +32,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from sqlalchemy import delete, exists, select, update
 
 from app.api.deps import get_bus
@@ -128,7 +129,8 @@ async def reprice_listing(bus: EventBus, listing_id: uuid.UUID) -> tuple[str | N
         old = None
         if old_opp is not None:
             old = {
-                "id": old_opp.id, "class": old_opp.opportunity_class, "created_at": old_opp.created_at,
+                "id": old_opp.id, "class": old_opp.opportunity_class,
+                "created_at": _utc_naive(old_opp.created_at),
                 "saved": old_opp.saved, "marked_as_build": old_opp.marked_as_build, "alerted": old_opp.alerted,
             }
         old_mv_id = (await session.execute(
@@ -237,6 +239,17 @@ async def select_listing_ids(session, all_listings: bool = False) -> list[uuid.U
     return list((await session.execute(stmt)).scalars().all())
 
 
+def _utc_naive(dt: datetime | None) -> datetime | None:
+    """
+    Production's opportunities.created_at is TIMESTAMPTZ (reads back aware) while the model
+    writes TIMESTAMP: writing the aware value back failed, and with it the restore of
+    saved / marked_as_build / alerted on every re-priced card.
+    """
+    if dt is not None and dt.tzinfo is not None:
+        return dt.astimezone(timezone.utc).replace(tzinfo=None)
+    return dt
+
+
 _running = False  # one reprice at a time: overlapping runs could restore the wrong saved flag
 
 
@@ -286,3 +299,44 @@ async def reprice_feed(
     _running = True
     background_tasks.add_task(_run_reprice, bus, listing_ids)
     return {"listings_queued": len(listing_ids)}
+
+
+class RestoredFlags(BaseModel):
+    """One opportunity's identity and user flags, as they were before a failed restore."""
+    listing_id: uuid.UUID
+    old_opportunity_id: uuid.UUID
+    saved: bool
+    marked_as_build: bool
+    alerted: bool
+    created_at: datetime
+
+
+@router.post("/restore-opportunity-flags")
+async def restore_opportunity_flags(rows: list[RestoredFlags]) -> dict:
+    """
+    Put back id, created_at, saved, marked_as_build and alerted on re-priced cards whose
+    restore failed (Dec 2026: aware created_at written to a TIMESTAMP column). The values
+    come from the failed UPDATE's logged parameters. A listing with no current card is
+    skipped; each row is its own transaction.
+    """
+    from app.core.database import AsyncSessionLocal
+    restored, skipped = 0, 0
+    for r in rows:
+        try:
+            async with AsyncSessionLocal() as session:
+                result = await session.execute(
+                    update(Opportunity)
+                    .where(Opportunity.listing_id == r.listing_id)
+                    .values(id=r.old_opportunity_id, created_at=_utc_naive(r.created_at), saved=r.saved,
+                            marked_as_build=r.marked_as_build, alerted=r.alerted)
+                )
+                await session.commit()
+            if result.rowcount:
+                restored += 1
+            else:
+                skipped += 1
+        except Exception:
+            logger.error("[RESTORE] listing=%s failed", r.listing_id, exc_info=True)
+            skipped += 1
+    logger.info("[RESTORE] opportunity flags restored=%d skipped=%d", restored, skipped)
+    return {"restored": restored, "skipped": skipped}

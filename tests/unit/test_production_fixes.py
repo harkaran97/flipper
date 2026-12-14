@@ -88,3 +88,10 @@ def test_utc_naive_handles_both_kinds():
     assert _utc_naive(aware) == naive
     assert _utc_naive(aware) + timedelta(days=1) > datetime(2026, 12, 12)
     assert _utc_naive(None) is None
+
+
+def test_reprice_restores_created_at_as_naive():
+    from app.api.reprice_feed import _utc_naive as reprice_naive
+    aware = datetime(2026, 3, 24, 22, 47, 35, tzinfo=timezone.utc)
+    restored = reprice_naive(aware)
+    assert restored.tzinfo is None and restored == datetime(2026, 3, 24, 22, 47, 35)
